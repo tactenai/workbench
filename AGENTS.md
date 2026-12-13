@@ -6,6 +6,7 @@ For coding agents working in this repo. The web app people work in: conversation
 
 ```bash
 make deps      # web/ packages
+make build     # Go, and the web app into a temp directory (nothing left beside the source)
 make lint      # go vet, gofmt, and tsc in web/
 make test      # every test; needs nothing running
 make ci        # what CI runs: ci-go and ci-web
