@@ -16,6 +16,13 @@ export type AgentChoice = {
 	external?: boolean;
 };
 
+/**
+ * Whether this tenant's admins customize an agent here: whatever t10-agent-control marks customizable, which it
+ * allows only on pools whose tools go through the gateway, so Pi Assistant and Ti alike, and no agent is named in
+ * Workbench. An agent outside t10 runs its own configuration.
+ */
+export const canCustomize = (choice: Pick<AgentChoice, "customizable" | "external">): boolean => choice.customizable === true && choice.external !== true;
+
 export type AgentSettings = {
 	/** Empty keeps the platform's default. */
 	default_agent: string;

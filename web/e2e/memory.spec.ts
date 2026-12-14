@@ -87,7 +87,7 @@ async function open(page: Page, path: string, world: World) {
 				world.records = world.records.filter((r) => !(r.scope === "person" && r.scope_ref === world.me));
 				return json({ forgotten: 1 });
 			}
-			if (path === "/v1/admin/memory-settings") {
+			if (path === "/v1/admin/settings") {
 				if (!admin) return json({ error: "forbidden", message: "" }, 403);
 				return json({ person_on: true, team_on: true, org_on: true, limits: { person_active: 200, person_pinned: 20, team_active: 500, team_pinned: 20, org_active: 1000, org_pinned: 30 }, budget_bytes: 6144, auto_apply_personal: false, personal_retention_days: 0 });
 			}
@@ -262,7 +262,7 @@ test.describe("Administration → Org memory", () => {
 		await expect(page.getByText("Mia's private preference")).toHaveCount(0);
 		await settings.getByTestId("memory-auto_apply_personal").check();
 		await settings.getByRole("button", { name: "Save" }).click();
-		await expect.poll(() => world.sent.find((s) => s.path === "/v1/admin/memory-settings")?.body).toMatchObject({ auto_apply_personal: true, budget_bytes: 6144 });
+		await expect.poll(() => world.sent.find((s) => s.path === "/v1/admin/settings")?.body).toMatchObject({ auto_apply_personal: true, budget_bytes: 6144 });
 	});
 });
 

@@ -2,10 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 
 // A tenant's customization of an agent end to end, through its page in Administration: edit as a draft, test it in a
 // private chat, publish with a reason, see it in History, and reset. See t10-agent-control/docs/tenant-agents.md, step A4.
-test.skip(process.env.AGENT_CONFIG_E2E !== "1", "Requires a running Workbench, t10-agent-control and agent-ti with ti customizable, and the sample accounts");
+// Any agent the platform marks customizable runs it: E2E_AGENT picks it (Pi Assistant is `assistant`, customizable
+// where its pool sends tools through the gateway), and E2E_AGENT_TOOL a tool of its to turn off.
+test.skip(process.env.AGENT_CONFIG_E2E !== "1", "Requires a running Workbench, t10-agent-control and a customizable agent (E2E_AGENT, default ti), and the sample accounts");
 
-const AGENT = "ti";
-const OFF = "property:property_collection_list";
+const AGENT = process.env.E2E_AGENT ?? "ti";
+const OFF = process.env.E2E_AGENT_TOOL ?? "property:property_collection_list";
 
 async function login(page: Page, user: string) {
 	await page.goto("/");

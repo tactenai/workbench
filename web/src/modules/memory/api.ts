@@ -89,6 +89,6 @@ export const exportMine = () => request<unknown>(`${root}/v1/me/memory/export`);
 export const deleteAllMine = () => postJSON<{ forgotten: number }>(`${root}/v1/me/memory/delete-all`, {});
 
 export const getTenantView = () => request<TenantView>(`${root}/v1/settings`);
-export const getTenantSettings = () => request<TenantSettings>(`${root}/v1/admin/memory-settings`);
-export const putTenantSettings = (settings: TenantSettings) => request<TenantSettings>(`${root}/v1/admin/memory-settings`, json("PUT", settings));
+export const getTenantSettings = () => request<TenantSettings>(`${root}/v1/admin/settings`);
+export const putTenantSettings = (settings: TenantSettings) => request<TenantSettings>(`${root}/v1/admin/settings`, json("PUT", settings));
 export const getCounts = () => request<{ counts: Counts }>(`${root}/v1/admin/memory-counts`).then((body) => body.counts);

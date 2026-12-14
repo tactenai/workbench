@@ -8,7 +8,7 @@ import { Setting, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { Evidence } from "./Evidence.tsx";
 import { PolicySettings } from "./PolicySettings.tsx";
-import { type AgentImpact, type AgentSettings as Settings, getAgentSettings, getPlatformChanges, getSettingHistory, putAgentSettings } from "./api.ts";
+import { type AgentImpact, type AgentSettings as Settings, canCustomize, getAgentSettings, getPlatformChanges, getSettingHistory, putAgentSettings } from "./api.ts";
 
 /** Routers poll every 10 seconds, so a change reaches new conversations within one poll. */
 const APPLIES_MS = 11_000;
@@ -53,7 +53,7 @@ export function AgentSettings() {
 					<Setting key={agent.name} title={agent.title ?? agent.name} hint={agent.picker === false ? t("{name}, used through its own app", { name: agent.name }) : agent.name}>
 						<div className="row-actions">
 						<Link className="button ghost small" to={path(`agents/${encodeURIComponent(agent.name)}`)} data-testid={`agent-open-${agent.name}`}>
-							{agent.customizable ? t("Customize") : t("Details")}
+							{canCustomize(agent) ? t("Customize") : t("Details")}
 							<ChevronRight size={13} aria-hidden="true" />
 						</Link>
 						{agent.picker !== false && <label className="switch">

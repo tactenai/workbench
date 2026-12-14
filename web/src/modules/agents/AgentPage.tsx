@@ -20,6 +20,7 @@ import {
 	type GreetingContent,
 	type GreetingPreview,
 	type GreetingVariable,
+	canCustomize,
 	getAgentSettings,
 	getVariableCatalog,
 	previewGreeting,
@@ -136,7 +137,7 @@ export function AgentPage() {
 	const title = choice.title ?? choice.name;
 	const isDefault = (settings.data.default_agent || settings.data.platform_default) === agent;
 	return (
-		<AgentLayout agent={agent} title={title} customizable={choice.customizable === true && choice.external !== true}>
+		<AgentLayout agent={agent} title={title} customizable={canCustomize(choice)}>
 			<Link to={back} className="skills-back">
 				<ArrowLeft size={14} aria-hidden="true" /> {t("Agents")}
 			</Link>
