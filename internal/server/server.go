@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/xiant10/t10-modkit/httpjson"
+	"github.com/tactenai/t10-modkit/httpjson"
 
 	"workbench/internal/config"
 	"workbench/internal/proxy"

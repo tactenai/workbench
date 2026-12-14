@@ -14,7 +14,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
-	shared "github.com/xiant10/t10-modkit/telemetry"
+	shared "github.com/tactenai/t10-modkit/telemetry"
 )
 
 const (

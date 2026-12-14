@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/jackc/pgx/v5 v5.12.0
-	github.com/xiant10/t10-modkit v0.0.0
+	github.com/tactenai/t10-modkit v0.0.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
@@ -39,4 +39,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/xiant10/t10-modkit => ./third_party/t10-modkit
+replace github.com/tactenai/t10-modkit => ./third_party/t10-modkit

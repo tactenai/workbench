@@ -4,7 +4,7 @@
 package session
 
 import (
-	shared "github.com/xiant10/t10-modkit/websession"
+	shared "github.com/tactenai/t10-modkit/websession"
 )
 
 // AuthClient calls the auth service as Workbench's own confidential client.

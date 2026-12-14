@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/xiant10/t10-modkit/docsmcp"
+	"github.com/tactenai/t10-modkit/docsmcp"
 
 	repodocs "workbench/docs"
 )
