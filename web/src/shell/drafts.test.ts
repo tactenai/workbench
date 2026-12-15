@@ -24,6 +24,10 @@ function modules(confirmAnswers: Record<string, unknown>[] = [], undoAnswers: Re
 				// Applied without asking, because the person let their assistant: it can't be undone.
 				{ id: "done_2", action: "work_item.comment", object: "collab:work_item:wi_2", agent: "svc_agent-ti", created_at: "2026-11-27T07:30:00Z" },
 				{ id: "done_1", action: "work_item.create", object: "collab:work_item:wi_3", agent: "svc_agent-ti", created_at: "2026-11-27T07:00:00Z", undo_id: "undo_1", undo_expires_at: "2099-11-28T07:00:00Z" },
+				// The person undid it: the module keeps it, with when.
+				{ id: "done_3", action: "work_item.create", object: "collab:work_item:wi_4", agent: "svc_agent-ti", created_at: "2026-11-27T07:45:00Z", undone_at: "2026-11-27T07:50:00Z" },
+				// Its window ran out: no undo ID, and not undone.
+				{ id: "done_0", action: "work_item.create", object: "collab:work_item:wi_5", agent: "svc_agent-ti", created_at: "2026-11-27T06:30:00Z" },
 			],
 		},
 		"POST /api/modules/collab/v1/objects/resolve": {
@@ -114,11 +118,13 @@ describe("every module's drafts in one place", () => {
 });
 
 describe("what agents did, to undo", () => {
-	it("lists what an agent did, undoable or not, with its record, and leaves out what the person did themselves", async () => {
+	it("lists what an agent did, undoable or not, with its record, and leaves out what the person did themselves or undid", async () => {
 		const { client, calls } = modules();
 		const { done } = await loadDrafts(client);
-		expect(done.map((d) => d.entry.id)).toEqual(["done_2", "done_1", "undo_9"]);
-		expect(done.map((d) => undoable(d.entry))).toEqual([false, true, true]);
+		// done_3 was undone, so it's not there; done_0's window ran out, so it is, without Undo.
+		expect(done.map((d) => d.entry.id)).toEqual(["done_2", "done_1", "done_0", "undo_9"]);
+		expect(done.map((d) => undoable(d.entry))).toEqual([false, true, false, true]);
+		expect((await loadDrafts(client, "collab:work_item:wi_4")).done).toEqual([]);
 		expect(done[1]?.resolved?.title).toBe("Book the venue");
 		// A module that lists only ontology is asked what can be undone; one that lists auto_apply, what was done.
 		expect(calls).toContain("GET /api/modules/collab/v1/done");

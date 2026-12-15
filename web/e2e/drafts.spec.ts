@@ -22,6 +22,8 @@ type State = {
 	language?: "en" | "zh-Hans";
 	undos?: Record<string, unknown>[];
 	undone?: string[];
+	/** With it, collab lists auto_apply and serves GET /v1/done; an undo marks the entry undone_at, and its task is gone. */
+	done?: Record<string, unknown>[];
 	conflict?: boolean;
 	/** Drafts a group confirm finds stale. */
 	staleInGroup?: string[];
@@ -46,7 +48,8 @@ async function open(page: Page, path: string, state: State) {
 			});
 		}
 		if (pathname === "/api/preferences") return json({ language: state.language ?? "en", languages: ["en", "zh-Hans"] });
-		if (pathname === "/api/modules/collab/v1/module") return json({ id: "collab", api_version: 1, features: ["ontology"] });
+		if (pathname === "/api/modules/collab/v1/module") return json({ id: "collab", api_version: 1, features: state.done ? ["ontology", "auto_apply"] : ["ontology"] });
+		if (pathname === "/api/modules/collab/v1/done") return json({ done: state.done ?? [] });
 		if (pathname === "/api/modules/collab/v1/ontology") return json(descriptor("collab", { "work_item.send": send, "work_item.create": create }));
 		if (pathname === "/api/modules/collab/v1/proposals") return json({ proposals: state.proposals });
 		if (pathname === "/api/modules/collab/v1/undo") return json({ undo: state.undos ?? [] });
@@ -54,13 +57,15 @@ async function open(page: Page, path: string, state: State) {
 			if (state.conflict) return json({ error: "undo_conflict", message: "" }, 409);
 			state.undone?.push("undo_1");
 			state.undos = (state.undos ?? []).filter((u) => u.id !== "undo_1");
+			state.done = state.done?.map(({ undo_id, undo_expires_at, ...rest }) => (undo_id === "undo_1" ? { ...rest, undone_at: iso(0) } : { undo_id, undo_expires_at, ...rest }));
 			return json({ object: null });
 		}
 		if (pathname === "/api/modules/collab/v1/objects/resolve") {
 			return json({
 				objects: [
 					{ ref: "collab:work_item:wi_1", type: "work_item", title: "Quote for Contoso", actions: [] },
-					{ ref: "collab:work_item:wi_7", type: "work_item", title: "Book the venue", actions: [] },
+					// Undone, the task is gone, as collab deletes a task its undo takes back.
+					...((state.undone ?? []).includes("undo_1") ? [] : [{ ref: "collab:work_item:wi_7", type: "work_item", title: "Book the venue", actions: [] }]),
 				],
 			});
 		}
@@ -174,6 +179,25 @@ test("what the assistant did shows under Done for you, and Undo takes it back", 
 	await card.getByRole("button", { name: "Undo" }).click();
 	await expect(page.getByRole("heading", { name: "Done for you" })).toHaveCount(0);
 	expect(state.undone).toEqual(["undo_1"]);
+});
+
+test("from a module that lists auto_apply, an undone entry leaves Done for you, now and after a reload", async ({ page }) => {
+	const madeDone = { id: "done_1", action: "work_item.create", object: "collab:work_item:wi_7", agent: "svc_agent-ti", created_at: iso(3), undo_id: "undo_1", undo_expires_at: iso(-24 * 60) };
+	const state: State = { proposals: [], confirmed: [], stale: false, undone: [], done: [madeDone] };
+	await open(page, "/t/ten_a/", state);
+	const card = page.getByRole("article", { name: "New task" });
+	await expect(card.getByText(/You can undo this until/)).toBeVisible();
+	await card.getByRole("button", { name: "Undo" }).click();
+	await expect(page.getByText("Undone", { exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Done for you" })).toHaveCount(0);
+	expect(state.undone).toEqual(["undo_1"]);
+	expect(state.done?.[0]?.undone_at).toBeDefined();
+	// The module still lists it, with undone_at: after a reload it stays gone, with no "can't be undone" or raw reference.
+	await page.reload();
+	await expect(page.getByRole("heading", { name: "Good morning, Wei" }).or(page.getByRole("heading", { name: /Wei/ })).first()).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Done for you" })).toHaveCount(0);
+	await expect(page.getByText("This can't be undone.")).toHaveCount(0);
+	await expect(page.getByText("collab:work_item:wi_7")).toHaveCount(0);
 });
 
 test("an undo the module refuses says why, and keeps the task", async ({ page }) => {

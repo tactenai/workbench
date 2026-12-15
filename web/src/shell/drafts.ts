@@ -36,7 +36,7 @@ export interface Drafts {
 
 /**
  * Loads each module that lists `ontology`: its drafts, what agents did (all of it from a module that lists auto_apply,
- * only what can still be undone from one that doesn't), and the records they're about. A module that fails is named, not fatal. With `object`, only those about that record.
+ * only what can still be undone from one that doesn't, and never what the person undid), and the records they're about. A module that fails is named, not fatal. With `object`, only those about that record.
  */
 export async function loadDrafts(client: OntologyClient, object?: string): Promise<Drafts> {
 	const loaded = await client.load();
@@ -55,7 +55,8 @@ export async function loadDrafts(client: OntologyClient, object?: string): Promi
 		try {
 			const [proposals, entries] = await Promise.all([client.proposals(module), doneOf(module)]);
 			for (const proposal of proposals) if (about(proposal.object)) drafts.push({ module, descriptor, proposal });
-			for (const entry of entries) if (about(entry.object)) done.push({ module, descriptor, entry });
+			// What the person undid is gone from their screen, though the module keeps it in its list with undone_at.
+			for (const entry of entries) if (about(entry.object) && entry.undone_at === undefined) done.push({ module, descriptor, entry });
 		} catch {
 			failed.push(module);
 		}
