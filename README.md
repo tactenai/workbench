@@ -1,5 +1,7 @@
 # Workbench
 
+> **Part of [t10](https://github.com/tactenai/t10)**, the self-hosted platform for AI agents that act for a whole team, each with the permissions of the person who asked. Start there to run everything in about five minutes, and star it if it helps.
+
 The web client and application server for the t10 multi-tenant AI agent platform: conversations, real-time voice calls, task collaboration, and tenant administration.
 
 ## Project Description
