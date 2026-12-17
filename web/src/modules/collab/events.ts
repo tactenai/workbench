@@ -36,6 +36,7 @@ const EVENTS: Record<string, string> = {
 	"workflow.moved.lead": "Sent it to the workflow's lead",
 	"workflow.moved.skip": "Passed it over a stage",
 	"workflow.moved.auto": "Started it on the workflow",
+	"workflow.approved": "Approved it",
 	"workflow.left": "It left the workflow: its stage was removed",
 	"workflow.left.work_group_changed": "It left the workflow: it moved off the work group",
 	"item.work_group_changed": "Moved it to another work group",

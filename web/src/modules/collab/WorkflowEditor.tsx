@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ArrowLeft, ArrowRight, Bot, ChevronLeft, FastForward, FileQuestion, GitMerge, Flag, Plus, Route, Settings2, Split, Trash2, Undo2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Bot, ChevronLeft, FastForward, FileQuestion, GitMerge, Flag, Plus, Route, Settings2, ShieldCheck, Split, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../../lib/api.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Empty, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { getWorkGroup, removeWorkflow, setWorkflow, type Stage, type Way, type WorkGroup } from "./api.ts";
+import { type Condition, getWorkGroup, removeWorkflow, setWorkflow, type Stage, type Way, type WorkGroup } from "./api.ts";
+import { conditionOutputs, gateProblems, MAX_APPROVALS, MIN_APPROVALS, PRIORITY, pruneConditions, separationStarves, valuesOf, valueText } from "./gates.ts";
 import { type Crossing, crossings, stageStep, waysOf } from "./layout.ts";
 import { draftOutputs, keyOf, MAX_OUTPUTS, type OutputDraft, type OutputKind, toStageOutputs } from "./outputs.ts";
 import { useNoRunner } from "./runners.tsx";
@@ -19,7 +20,22 @@ export const mustAgree = (list: WorkGroup, user: string) => {
 	return member !== undefined && member.role === "member" && !user.startsWith("acc_") && member.holds !== true;
 };
 
-type Draft = { id: string; name: string; holders: string[]; on_changes: string; guide: string; skip_when: string; next: Way[]; outputs: OutputDraft[] };
+type Draft = {
+	id: string;
+	name: string;
+	holders: string[];
+	on_changes: string;
+	guide: string;
+	skip_when: string;
+	next: Way[];
+	outputs: OutputDraft[];
+	people_only: boolean;
+	not_held_by: string[];
+	/** 0 when one pass will do. */
+	approvals: number;
+	pass_if: Condition[];
+	skip_by: "anyone" | "people";
+};
 
 const MAX_HOLDERS = 8;
 const MAX_WAYS = 4;
@@ -35,7 +51,18 @@ const draftOf = (stage: Partial<Stage>): Draft => ({
 	skip_when: stage.skip_when ?? "",
 	next: stage.next ?? [],
 	outputs: draftOutputs(stage.outputs),
+	people_only: stage.people_only ?? false,
+	not_held_by: stage.not_held_by ?? [],
+	approvals: stage.approvals ?? 0,
+	pass_if: stage.pass_if ?? [],
+	skip_by: stage.skip_by ?? "anyone",
 });
+
+/** A condition's output field with its key as saved: a new output's key is made from its title only on save. */
+const rekey = (condition: Condition, keys: Map<string, string>): Condition => {
+	const key = condition.field.startsWith("output.") ? keys.get(condition.field.slice("output.".length)) : undefined;
+	return key === undefined ? condition : { ...condition, field: `output.${key}` };
+};
 
 const output = (title: string, kind: OutputKind, required: boolean, options = ""): OutputDraft => ({ key: newKey(), title, kind, options, required });
 
@@ -110,6 +137,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 	const { confirm } = useFeedback();
 	const { me } = useWorkspace();
 	const noRunner = useNoRunner();
+	const { name } = usePeople();
 	const members = list.members ?? [];
 	const agents = members.filter((member) => member.user_id.startsWith("acc_"));
 	const owners = members.filter((member) => !member.user_id.startsWith("acc_") && member.role === "owner");
@@ -130,6 +158,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 			...stage,
 			on_changes: stage.on_changes !== "" && !next.slice(0, index).some((earlier) => earlier.id === stage.on_changes) ? "" : stage.on_changes,
 			skip_when: index === 0 ? "" : stage.skip_when,
+			not_held_by: stage.not_held_by.filter((id) => next.slice(0, index).some((earlier) => earlier.id === id)),
 			// Ways only go forward, so a new order drops any to a stage that's now before this one.
 			next: stage.next.filter((way) => next.slice(index + 1).some((later) => later.id === way.stage)),
 		}));
@@ -151,7 +180,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 		const index = stages.findIndex((stage) => stage.id === id);
 		const next = stages
 			.filter((stage) => stage.id !== id)
-			.map((stage) => ({ ...stage, on_changes: stage.on_changes === id ? "" : stage.on_changes, next: stage.next.filter((way) => way.stage !== id) }));
+			.map((stage) => ({ ...stage, on_changes: stage.on_changes === id ? "" : stage.on_changes, next: stage.next.filter((way) => way.stage !== id), not_held_by: stage.not_held_by.filter((each) => each !== id) }));
 		setStages(tidy(next));
 		setSelected(next[Math.max(0, index - 1)]?.id ?? "settings");
 	};
@@ -162,9 +191,13 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 			title: t("Build, review, test, approve"),
 			about: t("For software: agents build, review and test, and the lead approves. Each stage says what it hands on."),
 			make: () => {
-				const build = { ...draftOf({ name: t("Build"), holder: agents[0]?.user_id ?? me.user_id, guide: t("Make the change with tests, and open a pull request on the item's branch.") }), outputs: [output(t("Pull request"), "link", true), output(t("Tests"), "choice", true, "passed, failed")] };
-				const review = { ...draftOf({ name: t("Review"), holder: agents[1]?.user_id ?? agents[0]?.user_id ?? me.user_id, guide: t("Review the pull request. Pass with your findings, or send it back with what to fix.") }), on_changes: build.id, outputs: [output(t("Findings"), "string", true)] };
-				const test = { ...draftOf({ name: t("Test"), holder: agents[2]?.user_id ?? agents[1]?.user_id ?? me.user_id, guide: t("Run the full and end-to-end tests on the branch.") }), on_changes: build.id, skip_when: t("Only docs changed"), outputs: [output(t("Test result"), "choice", true, "passed, failed"), output(t("Summary"), "string", false)] };
+				// Build and Test pass only on passed tests, and Review is kept apart from whoever built.
+				const passed = (each: OutputDraft) => [{ field: `output.${each.key}`, in: ["passed"] }];
+				const buildTests = output(t("Tests"), "choice", true, "passed, failed");
+				const testResult = output(t("Test result"), "choice", true, "passed, failed");
+				const build = { ...draftOf({ name: t("Build"), holder: agents[0]?.user_id ?? me.user_id, guide: t("Make the change with tests, and open a pull request on the item's branch.") }), outputs: [output(t("Pull request"), "link", true), buildTests], pass_if: passed(buildTests) };
+				const review = { ...draftOf({ name: t("Review"), holder: agents[1]?.user_id ?? agents[0]?.user_id ?? me.user_id, guide: t("Review the pull request. Pass with your findings, or send it back with what to fix.") }), on_changes: build.id, not_held_by: [build.id], outputs: [output(t("Findings"), "string", true)] };
+				const test = { ...draftOf({ name: t("Test"), holder: agents[2]?.user_id ?? agents[1]?.user_id ?? me.user_id, guide: t("Run the full and end-to-end tests on the branch.") }), on_changes: build.id, skip_when: t("Only docs changed"), outputs: [testResult, output(t("Summary"), "string", false)], pass_if: passed(testResult) };
 				const approve = draftOf({ name: t("Approve"), holder: lead || me.user_id, guide: t("Check what each stage handed on, then merge the pull request and pass.") });
 				return [build, review, test, approve];
 			},
@@ -193,6 +226,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 			if (stage.name.trim() === "") own.push(t("Give it a name"));
 			if (stage.holders.length === 0) own.push(t("Choose who holds it"));
 			for (const each of stage.outputs) if (each.kind === "choice" && each.title.trim() !== "" && each.options.split(/[,，]/).every((option) => option.trim() === "")) own.push(t("{output} needs its values", { output: each.title.trim() }));
+			own.push(...gateProblems(stage, t, name));
 			if (own.length > 0) found[stage.id] = own;
 		}
 		// The ways collab refuses: each to a later stage, a when on each of several, none after the last, and every stage reached.
@@ -201,7 +235,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 			const own: string[] = [];
 			if (index === stages.length - 1 && stage.next.length > 0) own.push(t("The last stage goes on to done"));
 			if (stage.next.some((way) => stages.findIndex((other) => other.id === way.stage) <= index)) own.push(t("A way goes only to a later stage"));
-			if (stage.next.length > 1 && stage.next.some((way) => (way.when ?? "").trim() === "")) own.push(t("Say when to take each way"));
+			if (stage.next.length > 1 && !stage.next.some((way) => way.if !== undefined) && stage.next.some((way) => (way.when ?? "").trim() === "")) own.push(t("Say when to take each way"));
 			if (new Set(stage.next.map((way) => way.stage)).size < stage.next.length) own.push(t("Two ways go to the same stage"));
 			if (!reached.has(stage.id)) own.push(t("Nothing passes to this stage"));
 			else for (const way of waysOf(stages, index)) reached.add(way.stage);
@@ -209,7 +243,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 		});
 		if (lead === "") found.settings = [t("Choose a lead")];
 		return found;
-	}, [stages, lead, t]);
+	}, [stages, lead, t, name]);
 	const attention = Object.values(problems).flat().length;
 	const crossed = useMemo(() => crossings(stages), [stages]);
 	const toCheck = Object.keys(crossed).length;
@@ -221,7 +255,9 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 				lead,
 				auto_start: autoStart,
 				stages: stages.map((stage) => {
-					const outputs = toStageOutputs(keyed(stage.outputs));
+					const named = keyed(stage.outputs);
+					const outputs = toStageOutputs(named);
+					const keys = new Map(stage.outputs.map((each, at) => [each.key, named[at]?.key ?? each.key]));
 					return {
 						id: stage.id,
 						name: stage.name.trim(),
@@ -229,8 +265,13 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 						...(stage.on_changes === "" ? {} : { on_changes: stage.on_changes }),
 						...(stage.guide.trim() === "" ? {} : { guide: stage.guide.trim() }),
 						...(stage.skip_when.trim() === "" ? {} : { skip_when: stage.skip_when.trim() }),
-						...(stage.next.length === 0 ? {} : { next: stage.next.map((way) => ({ stage: way.stage, ...((way.when ?? "").trim() === "" ? {} : { when: (way.when ?? "").trim() }) })) }),
+						...(stage.next.length === 0 ? {} : { next: stage.next.map((way) => ({ stage: way.stage, ...((way.when ?? "").trim() === "" ? {} : { when: (way.when ?? "").trim() }), ...(way.if === undefined ? {} : { if: rekey(way.if, keys) }) })) }),
 						...(outputs === undefined ? {} : { outputs }),
+						...(stage.people_only ? { people_only: true } : {}),
+						...(stage.not_held_by.length === 0 ? {} : { not_held_by: stage.not_held_by }),
+						...(stage.people_only && stage.approvals >= MIN_APPROVALS ? { approvals: stage.approvals } : {}),
+						...(stage.pass_if.length === 0 ? {} : { pass_if: stage.pass_if.map((condition) => rekey(condition, keys)) }),
+						skip_by: stage.skip_when.trim() === "" ? ("anyone" as const) : stage.skip_by,
 					};
 				}),
 			}),
@@ -461,8 +502,9 @@ function StagePanel({ list, stage, index, earlier, later, count, problems, cross
 					<RouteEditor stage={stage} index={index} earlier={earlier} later={later} label={label} crossing={crossing} stages={stages} onChange={onChange} />
 					<section className="wf-section">
 						<h4>{t("What it hands on")}</h4>
-						<OutputsEditor stage={stage} label={label} onChange={(outputs) => onChange({ outputs })} />
+						<OutputsEditor stage={stage} label={label} onChange={(outputs) => onChange({ outputs, ...pruneConditions(stage, outputs) })} />
 					</section>
+					<GatesEditor stage={stage} earlier={earlier} stages={stages} label={label} onChange={onChange} />
 				</div>
 			</div>
 		</>
@@ -480,6 +522,9 @@ function RouteEditor({ stage, index, earlier, later, label, crossing, stages, on
 	// A stage without ways of its own passes to the next one, shown as its one way.
 	const ways: Way[] = stage.next.length > 0 ? stage.next : following === undefined ? [] : [{ stage: following.id }];
 	const choosing = ways.length > 1;
+	// A way may be taken by a condition collab checks on the stage's choice or yes/no outputs or the task's priority.
+	const fields = [...conditionOutputs(stage.outputs).map((each) => ({ field: `output.${each.key}`, title: each.title.trim() })), { field: PRIORITY, title: t("Priority") }];
+	const checked = ways.some((way) => way.if !== undefined);
 	// One way to the next stage is the default, saved as none; one way keeps no when, as there's nothing to choose between.
 	const setWays = (next: Way[]) => onChange({ next: next.length === 1 ? (next[0]?.stage === following?.id ? [] : [{ stage: next[0]?.stage ?? "" }]) : next });
 	const set = (at: number, patch: Partial<Way>) => setWays(ways.map((way, i) => (i === at ? { ...way, ...patch } : way)));
@@ -519,14 +564,32 @@ function RouteEditor({ stage, index, earlier, later, label, crossing, stages, on
 				<div className="wf-route-choice">
 					<p className="wf-route-line">
 						<Split size={15} aria-hidden="true" />
-						<span>{t("When it passes, its holder picks one of these ways:")}</span>
+						<span>{checked ? t("When it passes, it takes the first way whose condition holds:") : t("When it passes, its holder picks one of these ways:")}</span>
 					</p>
 					<div className="wf-ways">
 						{ways.map((way, at) => (
 							<div key={at} className="wf-way">
 								{target(way, at)}
-								<span className="wf-way-when">{t("when")}</span>
-								<input value={way.when ?? ""} maxLength={300} aria-label={t("When to take way {n} of {stage}", { n: at + 1, stage: label })} placeholder={t("When, such as: it's a bug")} onChange={(event) => set(at, { when: event.target.value })} />
+								<select
+									className="wf-way-how"
+									value={way.if?.field ?? ""}
+									aria-label={t("How way {n} of {stage} is chosen", { n: at + 1, stage: label })}
+									onChange={(event) => set(at, { if: event.target.value === "" ? undefined : { field: event.target.value, in: [] } })}
+								>
+									<option value="">{checked ? t("Otherwise") : t("when")}</option>
+									{fields.map((each) => (
+										<option key={each.field} value={each.field}>
+											{t("Only when {field} is", { field: each.title })}
+										</option>
+									))}
+								</select>
+								{way.if !== undefined ? (
+									<ValuePicks condition={way.if} outputs={stage.outputs} label={t("Values for way {n} of {stage}", { n: at + 1, stage: label })} onChange={(condition) => set(at, { if: condition })} />
+								) : checked ? (
+									<span className="wf-way-otherwise">{t("Any other pass")}</span>
+								) : (
+									<input value={way.when ?? ""} maxLength={300} aria-label={t("When to take way {n} of {stage}", { n: at + 1, stage: label })} placeholder={t("When, such as: it's a bug")} onChange={(event) => set(at, { when: event.target.value })} />
+								)}
 								<button type="button" className="icon-button" aria-label={t("Remove way {n} of {stage}", { n: at + 1, stage: label })} onClick={() => setWays(ways.filter((_, i) => i !== at))}>
 									<X size={14} aria-hidden="true" />
 								</button>
@@ -539,7 +602,9 @@ function RouteEditor({ stage, index, earlier, later, label, crossing, stages, on
 							{t("Add another way")}
 						</button>
 					)}
-					<p className="wf-help">{t("Ways meet again at a stage more than one goes to.")}</p>
+					<p className="wf-help">
+						{checked ? t("Collab checks the conditions in order, so the holder doesn't choose; exactly one way is Otherwise.") : t("Ways meet again at a stage more than one goes to.")}
+					</p>
 				</div>
 			)}
 			{index > 0 && (
@@ -562,6 +627,101 @@ function RouteEditor({ stage, index, earlier, later, label, crossing, stages, on
 					<span>{t("It may be skipped when")}</span>
 					<input value={stage.skip_when} maxLength={300} aria-label={t("When {stage} may be skipped", { stage: label })} placeholder={t("Optional, such as: only docs changed")} onChange={(event) => onChange({ skip_when: event.target.value })} />
 				</div>
+			)}
+		</section>
+	);
+}
+
+/** The values a condition lets through, ticked from those its field can hold. */
+function ValuePicks({ condition, outputs, label, onChange }: { condition: Condition; outputs: OutputDraft[]; label: string; onChange(condition: Condition): void }) {
+	const { t } = useI18n();
+	return (
+		<span className="wf-gate-values" role="group" aria-label={label}>
+			{valuesOf(condition.field, outputs).map((value) => (
+				<label key={String(value)} className="with-label">
+					<input
+						type="checkbox"
+						checked={condition.in.includes(value)}
+						onChange={(event) => onChange({ ...condition, in: event.target.checked ? [...condition.in, value] : condition.in.filter((each) => each !== value) })}
+					/>
+					<span>{valueText(value, t)}</span>
+				</label>
+			))}
+		</span>
+	);
+}
+
+/**
+ * A stage's gates, all off until an owner turns one on: only people hold it, and how many must approve; who may not hold it
+ * because they did an earlier stage; what its outputs must say for a pass; and whether only people may skip it.
+ */
+function GatesEditor({ stage, earlier, stages, label, onChange }: { stage: Draft; earlier: Draft[]; stages: Draft[]; label: string; onChange(patch: Partial<Draft>): void }) {
+	const { t } = useI18n();
+	const outputs = conditionOutputs(stage.outputs);
+	const setPassIf = (field: string, values: (string | number | boolean)[]) =>
+		onChange({ pass_if: [...stage.pass_if.filter((each) => each.field !== field), ...(values.length === 0 ? [] : [{ field, in: values }])] });
+	return (
+		<section className="wf-section wf-gates" aria-label={t("Gates of {stage}", { stage: label })}>
+			<h4>
+				<ShieldCheck size={15} aria-hidden="true" />
+				{t("Gates")}
+			</h4>
+			<label className="with-label">
+				<input type="checkbox" checked={stage.people_only} onChange={(event) => onChange({ people_only: event.target.checked, approvals: event.target.checked ? stage.approvals : 0 })} />
+				<span>{t("Only people hold this stage")}</span>
+			</label>
+			{stage.people_only && (
+				<label>
+					{t("Approvals needed")}
+					<select value={stage.approvals} onChange={(event) => onChange({ approvals: Number(event.target.value) })}>
+						<option value={0}>{t("One person's pass")}</option>
+						{Array.from({ length: MAX_APPROVALS - MIN_APPROVALS + 1 }, (_, at) => at + MIN_APPROVALS).map((n) => (
+							<option key={n} value={n}>
+								{t("{n} different people", { n })}
+							</option>
+						))}
+					</select>
+				</label>
+			)}
+			{earlier.length > 0 && (
+				<div className="wf-section-field">
+					<span className="wf-field-label">{t("Not held by whoever did")}</span>
+					<div className="wf-gate-values">
+						{earlier.map((each, at) => (
+							<label key={each.id} className="with-label">
+								<input
+									type="checkbox"
+									checked={stage.not_held_by.includes(each.id)}
+									onChange={(event) => onChange({ not_held_by: event.target.checked ? [...stage.not_held_by, each.id] : stage.not_held_by.filter((id) => id !== each.id) })}
+								/>
+								<span>{each.name.trim() || t("Stage {n}", { n: at + 1 })}</span>
+							</label>
+						))}
+					</div>
+					{separationStarves(stage, stages) && <p className="wf-help warn">{t("Every holder of this stage also did a stage it's kept apart from, so its tasks would go to the lead. Add another holder.")}</p>}
+				</div>
+			)}
+			{outputs.length > 0 && (
+				<div className="wf-section-field">
+					<span className="wf-field-label">{t("Pass only when")}</span>
+					{outputs.map((output) => {
+						const field = `output.${output.key}`;
+						const condition = stage.pass_if.find((each) => each.field === field) ?? { field, in: [] };
+						return (
+							<div key={output.key} className="wf-gate-row">
+								<span className="wf-gate-output">{output.title.trim()}</span>
+								<ValuePicks condition={condition} outputs={stage.outputs} label={t("Values {output} must have to pass {stage}", { output: output.title.trim(), stage: label })} onChange={(next) => setPassIf(field, next.in)} />
+							</div>
+						);
+					})}
+					<p className="wf-help">{t("Tick the values a pass needs; with none ticked, any value passes.")}</p>
+				</div>
+			)}
+			{stage.skip_when.trim() !== "" && (
+				<label className="with-label">
+					<input type="checkbox" checked={stage.skip_by === "people"} onChange={(event) => onChange({ skip_by: event.target.checked ? "people" : "anyone" })} />
+					<span>{t("Only people may skip it")}</span>
+				</label>
 			)}
 		</section>
 	);

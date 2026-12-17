@@ -169,3 +169,4 @@
 .due-field-row { display: flex; align-items: center; gap: 0.4rem; min-height: 2.2rem; }
 .due-field-row > input { flex: 1; min-width: 0; color: var(--text); font-size: 15px; font-weight: 400; }
 .due-field-row .quiet { font-size: 0.9rem; font-weight: 400; }
+.stage-approvals { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.87rem; }

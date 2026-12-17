@@ -11,7 +11,7 @@ import { PersonPicker } from "../collab/PersonPicker.tsx";
 import { FlowDiagram, flowOf } from "../collab/WorkflowFlow.tsx";
 import { getAgentSettings } from "./api.ts";
 import { connectedRunners, type Teammate } from "./teammates.ts";
-import { defaultAgent, finishPlan, isComplete, makeRunnerKeys, makeTeam, missingParts, needsRepository, type RolePlan, runnerScript, TEMPLATES, type TeamPlan, type TemplateId, templateOf, workflowOf } from "./teams.ts";
+import { defaultAgent, finishPlan, isComplete, makeRunnerKeys, makeTeam, missingParts, needsRepository, type RolePlan, runnerScript, stagesOf, TEMPLATES, type TeamPlan, type TemplateId, templateOf, workflowOf } from "./teams.ts";
 import "./teams.css";
 
 const ref = () => `team_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -35,6 +35,8 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 	const [name, setName] = useState(list?.name ?? "");
 	const [lead, setLead] = useState(me.user_id);
 	const [people, setPeople] = useState<string[]>([]);
+	// Agents run every stage unless the admin wants a person to approve before merge.
+	const [approve, setApprove] = useState(false);
 	// A role's agent is "" until the admin picks one, which means the one that fits it: see defaultAgent.
 	const rolesFor = (id: TemplateId): RolePlan[] =>
 		templateOf(id).roles.map((role) => ({ key: role.key, name: role.name[language], agent: "", external: false, instructions: role.instructions[language] }));
@@ -63,7 +65,7 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 	};
 	const create = useMutation({
 		mutationFn: () => {
-			const plan: TeamPlan = { ref: ref(), template, language, name: name.trim(), lead, people, roles: planned, ...(list === undefined ? {} : { list: list.id }) };
+			const plan: TeamPlan = { ref: ref(), template, language, name: name.trim(), lead, people, roles: planned, approve, ...(list === undefined ? {} : { list: list.id }) };
 			return makeTeam(tenant, plan, setProgress, setMadeList);
 		},
 		onSuccess: (team) => {
@@ -131,7 +133,7 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 										<span>{each.description[language]}</span>
 										{each.stages.length > 0 && (
 											<span className="team-template-route" aria-hidden="true">
-												{each.stages.map((stage, i) => (
+												{stagesOf(each, each.id === template && approve).map((stage, i) => (
 													<span key={stage.id}>
 														{i > 0 && <ArrowRight size={11} />}
 														<b>{stage.name[language]}</b>
@@ -143,6 +145,15 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 								))}
 							</div>
 						</div>
+						{chosen?.approval !== undefined && (
+							<label className="with-label">
+								<input type="checkbox" checked={approve} onChange={(event) => setApprove(event.target.checked)} />
+								<span>
+									{t("A person approves before merge")}
+									<span className="quiet"> · {t("The lead approves last, in place of the reviewer merging. Off, agents run every stage.")}</span>
+								</span>
+							</label>
+						)}
 						<label className="field">
 							<span>{t("Work group name")}</span>
 							<input value={name} maxLength={200} disabled={list !== undefined} placeholder={t("Such as Payments")} onChange={(event) => setName(event.target.value)} />
@@ -162,7 +173,7 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 										</button>
 									</span>
 								)}
-								<span className="quiet">{t("Owns the work group, approves at the last stage, and gets what nobody else can take.")}</span>
+								<span className="quiet">{approve ? t("Owns the work group, approves at the last stage, and gets what nobody else can take.") : t("Owns the work group, and gets what nobody else can take.")}</span>
 							</div>
 							<div className="field">
 								<span>{t("People")}</span>
@@ -191,7 +202,7 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 						{planned.map((role, i) => {
 							const template = roleOf(role.key);
 							const agent = agentOf(roles[i] as RolePlan);
-							const stages = (chosen?.stages ?? []).filter((stage) => stage.holder === role.key).map((stage) => stage.name[language]);
+							const stages = (chosen === undefined ? [] : stagesOf(chosen, approve)).filter((stage) => stage.holder === role.key).map((stage) => stage.name[language]);
 							return (
 								<fieldset key={role.key} className="team-role" data-testid={`team-role-${role.key}`}>
 									<legend className="sr-only">{template?.name[language]}</legend>
@@ -244,7 +255,7 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 							<div className="team-review-flow">
 								<FlowDiagram
 									compact
-									stages={flowOf(workflowOf(chosen, language, Object.fromEntries(planned.map((role) => [role.key, `role:${role.key}`])), lead).stages as Stage[])}
+									stages={flowOf(workflowOf(chosen, language, Object.fromEntries(planned.map((role) => [role.key, `role:${role.key}`])), lead, approve).stages as Stage[])}
 									autoStart
 									nameOf={(holder) => (holder.startsWith("role:") ? planned.find((role) => `role:${role.key}` === holder)?.name : undefined)}
 								/>

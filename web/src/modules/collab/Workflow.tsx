@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Check, ChevronDown, CircleDot, Crown, FastForward, Hand, Route, Undo2 } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, CircleDot, Crown, FastForward, Hand, Route, ShieldCheck, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { advanceItem, eventsPage, getWorkGroup, type Item, listHandoffs, outputProblems, putAtStage, setHolding, type Stage, type WorkGroup, type Workflow } from "./api.ts";
+import { ApiError } from "../../lib/api.ts";
+import { advanceItem, eventsPage, gateRefusal, getWorkGroup, type Item, listHandoffs, outputProblems, putAtStage, setHolding, type Stage, type WorkGroup, type Workflow } from "./api.ts";
+import { conditionText, gateMessage } from "./gates.ts";
 import { formOutput } from "./outputs.ts";
 import { usePeople } from "./usePeople.ts";
 import { RunnerWaiting, useNoRunner } from "./runners.tsx";
@@ -218,11 +220,18 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 		void client.invalidateQueries({ queryKey: ["events", item.id] });
 	};
 	const failed = (error: Error) => toast(describe(error));
+	// The stage's output titles by key, so a gate's refusal names them as the form does.
+	const titles = Object.fromEntries(Object.entries(place?.stage?.outputs?.properties ?? {}).map(([key, field]) => [key, field.title ?? key]));
+	const gateText = (error: unknown) => (error instanceof ApiError && gateRefusal(error) !== undefined ? gateMessage((error as ApiError).code, (error as ApiError).message, titles, t) : undefined);
 	const advance = useMutation({
 		mutationFn: ({ result, text, to, output }: { result: "pass" | "changes"; text: string; to?: string; output?: Record<string, unknown> }) => advanceItem(item.id, result, text, to, output),
 		onSuccess: done,
-		// The pass form shows a refused output beside each field; anything else is a toast.
-		onError: (error: Error) => (outputProblems(error) === undefined ? failed(error) : undefined),
+		// The pass form shows a refused output beside each field, and a gate's refusal above its buttons, keeping what was typed;
+		// anything else, or a refusal with no form open, is a toast.
+		onError: (error: Error, asked) => {
+			if (asked.output !== undefined && (outputProblems(error) !== undefined || gateText(error) !== undefined)) return;
+			toast(gateText(error) ?? describe(error));
+		},
 	});
 	const holders = useHolders();
 	const noRunner = useNoRunner();
@@ -243,12 +252,24 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 	const busy = advance.isPending || put.isPending;
 	const outputs = stage?.outputs !== undefined && stage.outputs.order.length > 0 ? stage.outputs : undefined;
 	const problems = outputProblems(advance.error) ?? {};
+	const refused = gateText(advance.error);
+	// At a stage that needs several approvals, each holder who hasn't approved yet approves; the last one needed passes it on.
+	const approvals = place.approvals;
+	const approved = approvals?.given.includes(me.user_id) === true;
+	const passLabel = (to: string, finish: boolean) => (approvals !== undefined ? t("Approve") : finish ? t("Finish: mark done") : t("Pass to {stage}", { stage: to }));
 	// A finished task's history says how it went; the bar is for work in progress.
 	if (closed) return null;
 	const flowStages = stage === null ? flowOf(workflow.stages) : taskHolders(flowOf(workflow.stages), stage.id, item.owners, stageActors(events.data ?? []));
 	return (
 		<section className="task-workflow" aria-label={t("Workflow")}>
 			{stage !== null && <StageNow stages={workflow.stages} stage={stage} who={item.owners} since={handoffs.data?.findLast((handoff) => handoff.to_stage === stage.id)?.at} rounds={place.rounds} maxRounds={workflow.rounds} onClaim={item.can?.claim === true ? onClaim : undefined} claiming={claiming} />}
+			{stage !== null && approvals !== undefined && (
+				<p className="stage-approvals" role="status">
+					<ShieldCheck size={14} aria-hidden="true" />
+					<strong>{t("{given} of {needed} approved", { given: approvals.given.length, needed: approvals.needed })}</strong>
+					{approvals.given.length > 0 && <span className="quiet">{approvals.given.map(name).join(", ")}</span>}
+				</p>
+			)}
 			<FlowDiagram
 				compact
 				backs="current"
@@ -270,7 +291,7 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 				<p className="quiet">{t("Not on this work group's workflow.")}</p>
 			)}
 			<div className="row-actions">
-				{stage !== null && holds && place.pass !== undefined && (
+				{stage !== null && holds && !approved && place.pass !== undefined && (
 					<button
 						type="button"
 						className="primary small"
@@ -278,11 +299,27 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 						onClick={() => (outputs === undefined ? advance.mutate({ result: "pass", text: "" }) : setNoting({ result: "outputs", name: place.pass?.done === true ? "" : (place.pass?.name ?? "") }))}
 					>
 						<Check size={14} aria-hidden="true" />
-						{place.pass.done ? t("Finish: mark done") : t("Pass to {stage}", { stage: place.pass.name ?? "" })}
+						{passLabel(place.pass.name ?? "", place.pass.done === true)}
+					</button>
+				)}
+				{stage !== null && holds && approved && <span className="quiet small">{t("You approved. It goes on when enough others do.")}</span>}
+				{/* At a checked split collab picks the way, so there's one Pass, with the ways' conditions on hover. */}
+				{stage !== null && holds && !approved && place.checked === true && (
+					<button
+						type="button"
+						className="primary small"
+						disabled={busy}
+						title={(place.ways ?? []).map((way) => `${way.name ?? ""}: ${way.if === undefined ? t("Otherwise") : conditionText(way.if, Object.entries(titles).map(([key, title]) => ({ key, title })), t)}`).join("\n")}
+						onClick={() => (outputs === undefined ? advance.mutate({ result: "pass", text: "" }) : setNoting({ result: "outputs", name: "" }))}
+					>
+						<Check size={14} aria-hidden="true" />
+						{approvals !== undefined ? t("Approve") : t("Pass")}
 					</button>
 				)}
 				{stage !== null &&
 					holds &&
+					!approved &&
+					place.checked !== true &&
 					(place.ways ?? []).map((way) => (
 						<button
 							key={way.stage}
@@ -293,7 +330,7 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 						>
 							<span className="pass-way-to">
 								<Check size={14} aria-hidden="true" />
-								{t("Pass to {stage}", { stage: way.name ?? "" })}
+								{passLabel(way.name ?? "", false)}
 							</span>
 							{way.when !== undefined && way.when !== "" && <span className="pass-way-when">{way.when}</span>}
 						</button>
@@ -409,6 +446,11 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 							</label>
 						);
 					})}
+					{refused !== undefined && (
+						<p className="inline-error" role="alert">
+							{refused}
+						</p>
+					)}
 					<label>
 						{t("Note for the next stage")}
 						<textarea rows={3} value={note} maxLength={2000} onChange={(event) => setNote(event.target.value)} />
@@ -425,7 +467,7 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 							{t("Cancel")}
 						</button>
 						<button type="submit" className="primary small" disabled={busy}>
-							{noting.name === "" ? t("Finish: mark done") : t("Pass to {stage}", { stage: noting.name })}
+							{approvals !== undefined ? t("Approve") : place.checked === true ? t("Pass") : noting.name === "" ? t("Finish: mark done") : t("Pass to {stage}", { stage: noting.name })}
 						</button>
 					</div>
 				</form>

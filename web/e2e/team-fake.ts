@@ -2,18 +2,35 @@ import type { Page, Route } from "@playwright/test";
 
 /**
  * A fake of the routes a team's screens call, behind /api, kept in memory: t10-collab's work groups, workflows with stage outputs,
- * charters, items, hand-offs and questions; t10-agent-control's teammates; t10-automations' intake automations; auth-server's
+ * charters, items, hand-offs and questions, and stages' gates; t10-agent-control's teammates; t10-automations' intake automations; auth-server's
  * agent accounts. It applies collab's shape checks on a workflow and on a pass, so a screen that sends what collab would refuse
  * fails here too. `failNext` makes one route fail once, for a team made part way.
  */
 
 type Output = { type: string; title?: string; enum?: unknown[] };
 type Outputs = { properties: Record<string, Output>; order: string[]; required: string[] };
-type Stage = { id: string; name: string; holders: string[]; holder?: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: Outputs; next?: { stage: string; when?: string }[] };
+type Condition = { field: string; in: unknown[] };
+type Way = { stage: string; when?: string; if?: Condition };
+type Stage = {
+	id: string;
+	name: string;
+	holders: string[];
+	holder?: string;
+	on_changes?: string;
+	guide?: string;
+	skip_when?: string;
+	outputs?: Outputs;
+	next?: Way[];
+	people_only?: boolean;
+	not_held_by?: string[];
+	approvals?: number;
+	pass_if?: Condition[];
+	skip_by?: string;
+};
 type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
 type List = { id: string; name: string; ref?: string; template?: string; archived_at?: string | null; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean; team_role?: string }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
 type Item = { id: string; title: string; work_group_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string }[] };
-type Handoff = { id: string; item: string; from_stage?: string; to_stage?: string; result: string; round: number; by: string; to?: string; note: string; output: Record<string, unknown>; at: string };
+type Handoff = { id: string; item: string; from_stage?: string; to_stage?: string; result: string; round: number; by: string; to?: string; note: string; output: Record<string, unknown>; at: string; approvers?: string[] };
 type Question = { id: string; item_id: string; asker: string; to: string; first_to: string; question: string; answer?: string; answered_by?: string; state: string; asked_at: string; answered_at?: string };
 type Teammate = { id: string; account: string; agent: string; title: string; state: string; bundle_major: number; created_by: string; created_at: string; updated_at: string; version: number };
 type Automation = { id: string; name: string; agent: string; instruction: string; state: string; trigger: string; event_kinds: string[]; principal: string; notify_user?: string; runs_per_day: number; target?: string };
@@ -90,14 +107,15 @@ export class World {
 		this.stalled[item.id] = [{ user_id: agent, since: now(), firing: "fir_1", notified, state: how.state ?? "done", reason: how.reason ?? "", stopped_by: how.stopped_by ?? "" }];
 	}
 
-	/** Moves an item as collab does, keeping a hand-off. */
-	move(item: Item, by: string, to: Stage | undefined, result: string, note: string, output: Record<string, unknown> = {}, when?: string) {
-		const handoff: Handoff = { id: id("hof"), item: item.id, from_stage: item.stage, to_stage: to?.id, result, round: item.rounds, by, to: to?.holders[0], note, output, at: now() };
+	/** Moves an item as collab does, keeping a hand-off. A stage that needs approvals goes to all its holders. */
+	move(item: Item, by: string, to: Stage | undefined, result: string, note: string, output: Record<string, unknown> = {}, when?: string, approvers?: string[]) {
+		const holders = to === undefined ? [] : to.approvals !== undefined ? to.holders : [to.holders[0] as string];
+		const handoff: Handoff = { id: id("hof"), item: item.id, from_stage: item.stage, to_stage: to?.id, result, round: item.rounds, by, to: holders[0], note, output, at: now(), ...(approvers === undefined ? {} : { approvers }) };
 		this.handoffs.push(handoff);
 		if (to === undefined) item.status = "done";
 		else {
-			if (!item.owners.includes(to.holders[0] as string)) item.collaborators = [...new Set([...item.collaborators, ...item.owners])];
-			item.owners = [to.holders[0] as string];
+			if (!holders.every((holder) => item.owners.includes(holder))) item.collaborators = [...new Set([...item.collaborators, ...item.owners])];
+			item.owners = holders;
 		}
 		item.stage = to?.id;
 		item.version++;
@@ -113,6 +131,7 @@ export class World {
 		const ways = wf === undefined || at < 0 ? [] : this.waysOf(wf, at);
 		const next = ways.length === 1 ? wf?.stages.find((each) => each.id === ways[0]?.stage) : undefined;
 		const back = wf?.stages.find((each) => each.id === stage?.on_changes);
+		const checked = ways.some((way) => way.if !== undefined);
 		const place =
 			wf === undefined
 				? undefined
@@ -123,9 +142,11 @@ export class World {
 						...(stage === undefined
 							? {}
 							: ways.length > 1
-								? { ways: ways.map((way) => { const to = wf.stages.find((each) => each.id === way.stage) as Stage; return { stage: to.id, name: to.name, to: to.holders[0], when: way.when }; }) }
+								? { ways: ways.map((way) => { const to = wf.stages.find((each) => each.id === way.stage) as Stage; return { stage: to.id, name: to.name, to: to.holders[0], when: way.when, ...(way.if === undefined ? {} : { if: way.if }) }; }) }
 								: { pass: next === undefined ? { done: true } : { stage: next.id, name: next.name, to: next.holders[0], ...(ways[0]?.when ? { when: ways[0].when } : {}) } }),
 						...(back === undefined ? {} : { changes: { stage: back.id, name: back.name, to: back.holders[0] } }),
+						...(checked ? { checked: true } : {}),
+						...(stage?.approvals === undefined ? {} : { approvals: { needed: stage.approvals, given: this.approved(item) } }),
 					};
 		const owner = item.owners.includes(this.me);
 		return {
@@ -148,8 +169,22 @@ export class World {
 		};
 	}
 
+	/** Who approved the item at its stage since it last came there. */
+	approved(item: Item): string[] {
+		const here = this.handoffs.filter((h) => h.item === item.id);
+		const since = here.findLastIndex((h) => h.to_stage === item.stage && h.result !== "approved");
+		return here.slice(since + 1).filter((h) => h.result === "approved" && h.from_stage === item.stage).map((h) => h.by);
+	}
+
+	/** Who passed or approved one of `stages` for the item since it last started. */
+	excluded(item: Item, stages: string[]): string[] {
+		const here = this.handoffs.filter((h) => h.item === item.id);
+		const since = here.findLastIndex((h) => h.result === "started");
+		return here.slice(since + 1).filter((h) => (h.result === "pass" || h.result === "approved") && stages.includes(h.from_stage ?? "")).map((h) => h.by);
+	}
+
 	/** The ways a stage goes on to, as collab works them out: its own, or the next stage in order, or none after the last. */
-	waysOf(wf: Workflow, at: number): { stage: string; when?: string }[] {
+	waysOf(wf: Workflow, at: number): Way[] {
 		const own = wf.stages[at]?.next ?? [];
 		if (own.length > 0) return own;
 		const next = wf.stages[at + 1];
@@ -165,7 +200,9 @@ export class World {
 			const ways = stage.next ?? [];
 			if (ways.length > 4 || (at === stages.length - 1 && ways.length > 0)) return "invalid_workflow";
 			if (ways.some((way) => stages.findIndex((each) => each.id === way.stage) <= at)) return "invalid_workflow";
-			if (ways.length > 1 && ways.some((way) => (way.when ?? "").trim() === "")) return "invalid_workflow";
+			const checked = ways.filter((way) => way.if !== undefined);
+			if (checked.length === 0 && ways.length > 1 && ways.some((way) => (way.when ?? "").trim() === "")) return "invalid_workflow";
+			if (checked.length > 0 && ways.length - checked.length !== 1) return "invalid_workflow";
 			if (!reached.has(stage.id)) return "invalid_workflow";
 			for (const way of ways.length > 0 ? ways : stages[at + 1] === undefined ? [] : [{ stage: stages[at + 1]?.id }]) reached.add(way.stage);
 		}
@@ -176,6 +213,21 @@ export class World {
 			if (keys.length > 12) return "invalid_workflow";
 			if (keys.some((key) => !/^[a-z][a-z0-9_]{0,62}$/.test(key) || !["string", "integer", "number", "boolean", "link"].includes((outputs.properties[key] as Output).type))) return "invalid_workflow";
 			if ((outputs.required ?? []).some((key) => !keys.includes(key))) return "invalid_workflow";
+		}
+		// Gates: people only holds no agent; approvals 2 to 5 on a people-only stage with that many holders; separation from
+		// earlier stages; conditions on the stage's own choice or yes/no outputs, or a way's on the priority.
+		const closed = (stage: Stage, condition: Condition, way: boolean) => {
+			if (way && condition.field === "item.priority") return condition.in.every((value) => ["low", "normal", "high"].includes(value as string));
+			const field = stage.outputs?.properties[condition.field.replace(/^output\./, "")];
+			if (!condition.field.startsWith("output.") || field === undefined || condition.in.length === 0) return false;
+			return field.type === "boolean" ? condition.in.every((value) => typeof value === "boolean") : field.enum !== undefined && condition.in.every((value) => field.enum?.includes(value));
+		};
+		for (const [at, stage] of stages.entries()) {
+			if (stage.people_only === true && stage.holders.some((holder) => holder.startsWith("acc_"))) return "invalid_workflow";
+			if (stage.approvals !== undefined && (stage.people_only !== true || stage.approvals < 2 || stage.approvals > 5 || stage.approvals > stage.holders.length)) return "invalid_workflow";
+			if ((stage.not_held_by ?? []).some((other) => stages.findIndex((each) => each.id === other) >= at || stages.findIndex((each) => each.id === other) < 0)) return "invalid_workflow";
+			if ((stage.pass_if ?? []).some((condition) => !closed(stage, condition, false))) return "invalid_workflow";
+			if ((stage.next ?? []).some((way) => way.if !== undefined && !closed(stage, way.if, true))) return "invalid_workflow";
 		}
 		return undefined;
 	}
@@ -412,6 +464,8 @@ function handle(route: Route, w: World) {
 			const at = wf.stages.findIndex((s) => s.id === i.stage);
 			const stage = wf.stages[at] as Stage;
 			if (!i.owners.includes(me)) return error(403, "forbidden");
+			if (stage.people_only === true && me.startsWith("acc_")) return error(403, "people_only");
+			if ((stage.not_held_by ?? []).length > 0 && w.excluded(i, stage.not_held_by ?? []).includes(me)) return error(403, "separation_of_duties", "you did a stage this one is kept apart from");
 			if (body?.result === "pass") {
 				const problems = w.checkOutput(stage.outputs, body?.output ?? {});
 				const named = Object.entries(problems).sort().map(([key, why]) => `${key} is ${why}`);
@@ -426,11 +480,36 @@ function handle(route: Route, w: World) {
 					output[key] = { url: value };
 					if (!i.links.some((link) => link.url === value)) i.links.push({ id: id("lnk"), url: value as string, title: stage.outputs.properties[key]?.title ?? "", kind: "pull_request" });
 				}
+				const given = body?.output ?? {};
+				const failed = (stage.pass_if ?? []).filter((condition) => !condition.in.includes(given[condition.field.replace(/^output\./, "")]));
+				if (failed.length > 0) {
+					const fields = Object.fromEntries(failed.map((condition) => [condition.field.replace(/^output\./, ""), condition.in]));
+					const said = Object.entries(fields).sort().map(([key, values]) => `${key} must be ${values.join(" or ")}`);
+					return json({ error: "gate_failed", message: `this stage passes only when ${said.join(", ")}: send the item back with changes, or fix it and pass again`, fields }, 409);
+				}
 				const ways = w.waysOf(wf, at);
-				const way = ways.find((each) => each.stage === body?.to);
-				if (ways.length > 1 && way === undefined) return error(409, body?.to === undefined ? "choose_way" : "cant_skip");
+				let way = ways.find((each) => each.stage === body?.to);
+				if (ways.some((each) => each.if !== undefined)) {
+					// Collab picks: the first way whose condition holds, else the fallback.
+					const holds = (condition: Condition) => condition.in.includes(condition.field === "item.priority" ? "normal" : given[condition.field.replace(/^output\./, "")]);
+					const picked = ways.find((each) => each.if !== undefined && holds(each.if)) ?? ways.find((each) => each.if === undefined);
+					if (body?.to !== undefined && body.to !== picked?.stage) return error(409, "way_mismatch");
+					way = picked;
+				} else if (ways.length > 1 && way === undefined) return error(409, body?.to === undefined ? "choose_way" : "cant_skip");
 				const onTo = way ?? ways[0];
-				w.move(i, me, wf.stages.find((s) => s.id === onTo?.stage), "pass", body?.note ?? "", output, onTo?.when);
+				let approvers: string[] | undefined;
+				if (stage.approvals !== undefined) {
+					const given = w.approved(i);
+					if (given.includes(me)) return error(409, "already_approved");
+					if (given.length + 1 < stage.approvals) {
+						w.handoffs.push({ id: id("hof"), item: i.id, from_stage: stage.id, result: "approved", round: i.rounds, by: me, note: body?.note ?? "", output, at: now() });
+						i.version++;
+						w.event(i.id, me, "workflow.approved", { stage: stage.id });
+						return json(w.itemView(i));
+					}
+					approvers = [...given, me];
+				}
+				w.move(i, me, wf.stages.find((s) => s.id === onTo?.stage), "pass", body?.note ?? "", output, onTo?.when, approvers);
 			} else {
 				i.rounds++;
 				w.move(i, me, wf.stages.find((s) => s.id === stage.on_changes), "changes", body?.note ?? "");
