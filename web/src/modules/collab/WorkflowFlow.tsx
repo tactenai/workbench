@@ -3,13 +3,25 @@ import { type CSSProperties, type DragEvent, useEffect, useLayoutEffect, useRef,
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar } from "../../lib/ui.tsx";
 import type { Stage, Way } from "./api.ts";
+import { labelledWays } from "./gates.ts";
 import { backsFrom, type Edge, type Layout, layout } from "./layout.ts";
 import type { OutputDraft, OutputKind } from "./outputs.ts";
 import { usePeople } from "./usePeople.ts";
 import "./flow.css";
 
 /** A stage as the diagram draws it, from a saved workflow or from the editor's draft. */
-export type FlowStage = { id: string; name: string; holders: string[]; on_changes?: string; guide?: string; skip_when?: string; next?: Way[]; outputs: { title: string; kind: OutputKind; required: boolean }[] };
+export type FlowStage = {
+	id: string;
+	name: string;
+	holders: string[];
+	on_changes?: string;
+	guide?: string;
+	skip_when?: string;
+	next?: Way[];
+	outputs: { title: string; kind: OutputKind; required: boolean }[];
+	/** The outputs' keys, which a checked way's condition names. */
+	keys?: { key: string; title: string }[];
+};
 
 export const flowOf = (stages: Stage[]): FlowStage[] =>
 	stages.map((stage, index) => ({
@@ -20,6 +32,7 @@ export const flowOf = (stages: Stage[]): FlowStage[] =>
 		guide: stage.guide,
 		skip_when: stage.skip_when,
 		...(stage.next === undefined || stage.next.length === 0 ? {} : { next: stage.next }),
+		keys: (stage.outputs?.order ?? []).map((key) => ({ key, title: stage.outputs?.properties[key]?.title ?? key })),
 		outputs: (stage.outputs?.order ?? []).flatMap((key) => {
 			const field = stage.outputs?.properties[key];
 			if (field === undefined) return [];
@@ -34,6 +47,7 @@ export const flowOfDrafts = (stages: { id: string; name: string; holders: string
 		on_changes: stage.on_changes === "" ? undefined : stage.on_changes,
 		next: stage.next.filter((way) => way.stage !== ""),
 		outputs: stage.outputs.filter((output) => output.title.trim() !== "").map((output) => ({ title: output.title.trim(), kind: output.kind, required: output.required })),
+		keys: stage.outputs.map((output) => ({ key: output.key, title: output.title.trim() })),
 	}));
 
 /** Ways back, each in its own lane below the stages so that two never cross: a lane takes column spans that don't overlap. */
@@ -66,7 +80,7 @@ export type FlowEdit = {
  * way back drawn underneath. On a task it marks where the task is; in the editor each stage is picked, dragged or added to.
  */
 export function FlowDiagram({
-	stages,
+	stages: given,
 	current,
 	compact,
 	counts,
@@ -93,6 +107,8 @@ export function FlowDiagram({
 	backs?: "all" | "current";
 }) {
 	const { t } = useI18n();
+	// A checked way's line reads its condition, and the fallback's "Otherwise".
+	const stages = given.map((stage) => (stage.next === undefined ? stage : { ...stage, next: labelledWays(stage.next, stage.keys ?? [], t) }));
 	const people = usePeople();
 	const name = (holder: string) => nameOf?.(holder) ?? people.name(holder);
 	const [dragging, setDragging] = useState<number | null>(null);

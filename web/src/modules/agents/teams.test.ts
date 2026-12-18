@@ -16,16 +16,27 @@ describe("work group templates", () => {
 		}
 	});
 
-	it("Software delivery: Build owes a pull request link and tests, and the lead approves", () => {
+	it("Software delivery is agent-run: tests gate Build and Test, Review is kept from Build, and the Reviewer merges", () => {
 		const workflow = workflowOf(templateOf("software"), "en", holders, "usr_lead");
+		expect(workflow.stages.map((stage) => stage.name)).toEqual(["Build", "Review", "Test", "Merge"]);
+		const [build, review, test, merge] = workflow.stages;
+		expect(build?.outputs?.properties.pull_request?.type).toBe("link");
+		expect(build?.outputs?.required).toEqual(["pull_request", "tests"]);
+		expect(build?.pass_if).toEqual([{ field: "output.tests", in: ["passed"] }]);
+		expect(review?.outputs?.order).toEqual(["findings"]);
+		expect(review?.not_held_by).toEqual(["stg_build"]);
+		expect(test?.outputs?.required).toEqual(["tests", "summary"]);
+		expect(test?.pass_if).toEqual([{ field: "output.tests", in: ["passed"] }]);
+		expect(merge?.holders).toEqual(["acc_r"]);
+		expect(workflow.stages.some((stage) => stage.people_only === true)).toBe(false);
+		expect(workflowOf(templateOf("software"), "zh", holders, "usr_lead").stages[3]?.name).toBe("合并");
+	});
+
+	it("Software delivery with a person approving: the lead approves last, people only and kept from Build", () => {
+		const workflow = workflowOf(templateOf("software"), "en", holders, "usr_lead", true);
 		expect(workflow.stages.map((stage) => stage.name)).toEqual(["Build", "Review", "Test", "Approve"]);
-		const build = workflow.stages[0]?.outputs;
-		expect(build?.properties.pull_request?.type).toBe("link");
-		expect(build?.required).toEqual(["pull_request", "tests"]);
-		expect(workflow.stages[1]?.outputs?.order).toEqual(["findings"]);
-		expect(workflow.stages[2]?.outputs?.required).toEqual(["tests", "summary"]);
-		expect(workflow.stages[3]?.holders).toEqual(["usr_lead"]);
-		expect(workflowOf(templateOf("software"), "zh", holders, "usr_lead").stages[0]?.name).toBe("开发");
+		expect(workflow.stages[3]).toMatchObject({ holders: ["usr_lead"], people_only: true, not_held_by: ["stg_build"] });
+		expect(checkWorkflow(workflow.stages)).toEqual([]);
 	});
 
 	it("role instructions say neither where the item goes nor to add links", () => {

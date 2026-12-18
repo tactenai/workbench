@@ -74,9 +74,26 @@ export type MoveResult = { reply?: string; links?: { url: string; title: string 
  * `on_changes` is the earlier stage an item goes back to when its holder finds something; `skip_when` says when the holder before may pass over it.
  * `next` are the ways it goes on to, each to a later stage with when to take it; left out, it goes on to the next stage in order.
  */
-export type Stage = { id?: string; name: string; holders: string[]; holder: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: StageOutputs; next?: Way[] };
-/** A stage a stage goes on to, and when, such as "it's a bug": empty on a stage's only way. */
-export type Way = { stage: string; when?: string };
+export type Stage = {
+	id?: string;
+	name: string;
+	holders: string[];
+	holder: string;
+	on_changes?: string;
+	guide?: string;
+	skip_when?: string;
+	outputs?: StageOutputs;
+	next?: Way[];
+} & Gates;
+/**
+ * A stage's gates, all off unless an owner turns them on: only people hold it; whoever did one of `not_held_by` doesn't;
+ * `approvals` different people must pass it; its outputs must meet `pass_if`; only people may skip it with `skip_by: "people"`.
+ */
+export type Gates = { people_only?: boolean; not_held_by?: string[]; approvals?: number; pass_if?: Condition[]; skip_by?: "anyone" | "people" };
+/** A closed check collab makes: `field` (`output.<key>` or `item.priority`) is one of `in`. */
+export type Condition = { field: string; in: (string | number | boolean)[] };
+/** A stage a stage goes on to, and when, such as "it's a bug": empty on a stage's only way. With `if`, collab takes it when the condition holds. */
+export type Way = { stage: string; when?: string; if?: Condition };
 /** A field a stage's pass fills: an item type's kinds, plus link, a URL with an optional title. */
 export type OutputField = { type: "string" | "integer" | "number" | "boolean" | "link"; title?: string; enum?: (string | number | boolean)[] };
 /** What a stage owes when its holder passes it, in the form item types use, and which of the fields are required. */
@@ -88,13 +105,15 @@ export type Handoff = {
 	id: string;
 	from_stage?: string;
 	to_stage?: string;
-	result: "pass" | "changes" | "moved" | "started" | "lead";
+	result: "pass" | "changes" | "moved" | "started" | "lead" | "approved";
 	round: number;
 	by: string;
 	to?: string;
 	note: string;
 	output: Record<string, unknown>;
 	at: string;
+	/** Who approved, on the pass that completed a stage's approvals. */
+	approvers?: string[];
 };
 /** A question an item's owner asked a member who can read it. `to` is who is asked now; `first_to` who was asked first. */
 export type Question = {
@@ -115,9 +134,33 @@ export type Question = {
 };
 export type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
 /** Where a result takes an item: a stage and its holder (or holders, one picked at the move), done, or the lead when it went back too often. */
-export type Step = { stage?: string; name?: string; to?: string; holders?: string[]; skips?: string[]; when?: string; done?: boolean; reason?: "rounds" | "holder_gone" };
-/** `ways` replaces `pass` at a stage that goes on to several: the holder passes `to` one of them. */
-export type Place = { workflow: Workflow; stage: Stage | null; pass?: Step; ways?: Step[]; changes?: Step; skip?: Step[]; rounds: number };
+export type Step = {
+	stage?: string;
+	name?: string;
+	to?: string;
+	holders?: string[];
+	skips?: string[];
+	when?: string;
+	if?: Condition;
+	done?: boolean;
+	reason?: "rounds" | "holder_gone" | "separation_of_duties" | "too_few_approvers";
+};
+/**
+ * `ways` replaces `pass` at a stage that goes on to several: the holder passes `to` one of them, unless `checked`, when collab picks.
+ * `excluded` may not hold the stage for this item; `approvals` is where a stage that needs several stands.
+ */
+export type Place = {
+	workflow: Workflow;
+	stage: Stage | null;
+	pass?: Step;
+	ways?: Step[];
+	changes?: Step;
+	skip?: Step[];
+	rounds: number;
+	checked?: boolean;
+	excluded?: string[];
+	approvals?: { needed: number; given: string[] };
+};
 
 export type LinkKind = "pull_request" | "commit" | "build" | "document" | "other";
 export type ItemLink = { id: string; url: string; title: string; kind: LinkKind; added_by: string; created_at: string };
@@ -310,6 +353,14 @@ export function outputProblems(error: unknown): Record<string, "missing" | "inva
 	const found: Record<string, "missing" | "invalid" | "unknown"> = {};
 	for (const match of error.message.matchAll(/([a-z][a-z0-9_]*) is (missing|invalid|unknown)/g)) found[match[1] as string] = match[2] as "missing" | "invalid" | "unknown";
 	return found;
+}
+/** The refusals a stage's gates give, which the task page explains. */
+export const GATE_ERRORS = ["gate_failed", "people_only", "separation_of_duties", "way_mismatch", "already_approved"] as const;
+export type GateRefusal = (typeof GATE_ERRORS)[number];
+/** Which gate refused a move, or undefined for any other error. */
+export function gateRefusal(error: unknown): GateRefusal | undefined {
+	if (!(error instanceof ApiError)) return undefined;
+	return (GATE_ERRORS as readonly string[]).includes(error.code) ? (error.code as GateRefusal) : undefined;
 }
 export const listHandoffs = async (id: string) => (await request<{ handoffs: Handoff[] }>(`${base}/work-items/${id}/handoffs`)).handoffs;
 export const listQuestions = async (id: string) => (await request<{ questions: Question[] }>(`${base}/work-items/${id}/questions`)).questions;

@@ -4,10 +4,12 @@ import { serve, World } from "./team-fake.ts";
 // New work group from a template, on the Work groups page, against team-fake.ts: what a template makes, and finishing a team that failed part way.
 
 /** Fills the steps up to Review; the software template's roles start beside the code, on Coder. */
-async function fillSoftwareTeam(page: Page, name: string) {
+async function fillSoftwareTeam(page: Page, name: string, approve = false) {
 	await page.goto("/t/ten_a/work-groups");
 	await page.getByRole("button", { name: "From a template" }).click();
 	const dialog = page.getByRole("dialog", { name: "New work group" });
+	await expect(dialog.getByLabel("A person approves before merge")).not.toBeChecked();
+	if (approve) await dialog.getByLabel("A person approves before merge").check();
 	await dialog.getByLabel("Work group name").fill(name);
 	await dialog.getByRole("button", { name: "Next" }).click();
 	for (const role of ["builder", "reviewer", "tester"]) await expect(dialog.getByTestId(`team-role-${role}`).getByRole("radio", { name: /Coder/ })).toHaveAttribute("aria-checked", "true");
@@ -44,16 +46,32 @@ test("a tenant admin makes a Software delivery work group", async ({ page }) => 
 	for (const account of accounts) expect(w.intake[account]?.work_groups).toEqual([list.id]);
 	expect(w.automations.map((a) => a.target)).toEqual(["external", "external", "external"]);
 	for (const a of w.automations) expect(a.event_kinds).toContain("work.answered");
-	expect(list.workflow?.stages.map((s) => s.name)).toEqual(["Build", "Review", "Test", "Approve"]);
+	// Agent-run: tests gate Build and Test, Review is kept from Build, and the Reviewer merges; nothing is people only.
+	expect(list.workflow?.stages.map((s) => s.name)).toEqual(["Build", "Review", "Test", "Merge"]);
 	expect(list.workflow?.stages[0]?.holders).toEqual([accounts[0]]);
 	expect(list.workflow?.stages[0]?.outputs?.properties.pull_request?.type).toBe("link");
 	expect(list.workflow?.stages[0]?.outputs?.required).toEqual(["pull_request", "tests"]);
-	expect(list.workflow?.stages[3]?.holders).toEqual(["usr_a"]);
+	expect(list.workflow?.stages[0]?.pass_if).toEqual([{ field: "output.tests", in: ["passed"] }]);
+	expect(list.workflow?.stages[1]?.not_held_by).toEqual(["stg_build"]);
+	expect(list.workflow?.stages[2]?.pass_if).toEqual([{ field: "output.tests", in: ["passed"] }]);
+	expect(list.workflow?.stages[3]?.holders).toEqual([accounts[1]]);
+	expect(list.workflow?.stages.some((s) => s.people_only === true)).toBe(false);
 	expect(list.charter?.text).toContain("Done means");
 	await expect(page.getByRole("region", { name: "Board" })).toBeVisible();
 	await page.getByRole("tab", { name: "Workflow and charter" }).click();
 	await expect(page.locator("section.list-charter")).toContainText("Done means");
 	await expect(page.getByRole("list", { name: "Workflow" })).toContainText("Build hands on: Pull request (required), Tests (required)");
+});
+
+test("a team that wants a person to approve gets Approve, held by the admin, in place of Merge", async ({ page }) => {
+	const w = new World();
+	await serve(page, w);
+	const dialog = await fillSoftwareTeam(page, "Payments", true);
+	await dialog.getByRole("button", { name: "Create work group" }).click();
+	await expect(page.getByRole("dialog", { name: "Connect runners" })).toBeVisible();
+	const stages = w.lists[0]?.workflow?.stages ?? [];
+	expect(stages.map((s) => s.name)).toEqual(["Build", "Review", "Test", "Approve"]);
+	expect(stages[3]).toMatchObject({ holders: ["usr_a"], people_only: true, not_held_by: ["stg_build"] });
 });
 
 test("a Blank work group has its people and no workflow", async ({ page }) => {
@@ -130,7 +148,7 @@ test("another admin, in another browser, finishes a half-made work group from co
 	expect(w.teammates.map((one) => one.title)).toEqual(["Ada's builder", "Reviewer", "Tester"]);
 	const tester = w.teammates[2]?.account;
 	expect(w.list(list.id)?.members.find((m) => m.user_id === tester)?.team_role).toBe("tester");
-	expect(w.list(list.id)?.workflow?.stages.map((stage) => stage.holders[0])).toEqual(["acc_b", "acc_r", tester, "usr_lead"]);
+	expect(w.list(list.id)?.workflow?.stages.map((stage) => stage.holders[0])).toEqual(["acc_b", "acc_r", tester, "acc_r"]);
 });
 
 test("a complete work group whose teammate was renamed offers nothing to finish", async ({ page }) => {

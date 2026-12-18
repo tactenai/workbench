@@ -187,3 +187,9 @@ button.flow-way:hover, button.flow-way:focus-visible { border-color: var(--accen
 	.task-workflow .flow { display: none; }
 	.task-workflow .stage-steps { display: flex; }
 }
+.wf-gates h4 { display: flex; align-items: center; gap: 0.35rem; }
+.wf-gate-values { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; }
+.wf-gate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; }
+.wf-gate-row > .wf-gate-output { min-width: 6rem; font-size: 0.87rem; }
+.wf-help.warn { color: var(--warn); }
+.wf-way-otherwise { font-size: 0.82rem; color: var(--muted); font-style: italic; }

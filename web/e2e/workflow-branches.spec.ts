@@ -112,8 +112,7 @@ test("the holder passes along a way, and the history says which", async ({ page 
 	await expect.poll(() => item.stage).toBe("stg_design");
 	expect(w.writes.at(-1)?.body).toMatchObject({ result: "pass", to: "stg_design" });
 	await expect(page.locator(".stage-now")).toContainText("Design");
-	await page.getByText("History").click();
-	await expect(page.locator(".history")).toContainText("Triage → Design · it's a feature");
+	await expect(page.locator(".task-activity")).toContainText("Triage → Design · it's a feature");
 });
 
 test("an owner adds the bug way in the editor, and the diagram shows the branch", async ({ page }) => {

@@ -1,5 +1,5 @@
 import type { Language } from "../../lib/i18n.tsx";
-import { createWorkGroup, getWorkGroup, putWorkGroupMember, setCharter, setWorkflow, type StageOutputs, type WorkGroup } from "../collab/api.ts";
+import { type Condition, createWorkGroup, getWorkGroup, putWorkGroupMember, setCharter, setWorkflow, type StageOutputs, type WorkGroup } from "../collab/api.ts";
 import { createTeammate, finishTeammate, getIntake, listIntakeAutomations, listTeammates, newRunnerKey, putIntake, type Teammate } from "./teammates.ts";
 
 /**
@@ -23,9 +23,17 @@ export type TemplateStage = {
 	guide: Text;
 	skip_when?: Text;
 	outputs?: TemplateOutput[];
+	/** Gates, as collab keeps them: off unless set. */
+	people_only?: boolean;
+	not_held_by?: string[];
+	pass_if?: Condition[];
 };
 export type TemplateId = "software" | "blank";
-export type TeamTemplate = { id: TemplateId; label: Text; description: Text; roles: TemplateRole[]; stages: TemplateStage[]; rounds: number; charter: Text };
+/**
+ * `approval` is the last stage a person holds, which New team puts in place of the template's last stage when the admin
+ * asks for "A person approves before merge"; without it, agents run every stage.
+ */
+export type TeamTemplate = { id: TemplateId; label: Text; description: Text; roles: TemplateRole[]; stages: TemplateStage[]; approval?: TemplateStage; rounds: number; charter: Text };
 
 const lines = (...text: string[]) => text.join("\n");
 
@@ -57,13 +65,13 @@ const ROLES: TemplateRole[] = [
 		instructions: {
 			en: lines(
 				"You review. Read the pull request on the item's branch with gh pr diff and git log.",
-				"Comment on the pull request with gh pr review --comment. Don't approve or merge: people do.",
-				"Write one comment on the item with what you found.",
+				"Comment on the pull request with gh pr review --comment, and write one comment on the item with what you found.",
+				"At Merge, merge the pull request with gh pr merge once its checks pass. If they fail, send it back with what failed.",
 			),
 			zh: lines(
 				"你负责代码审查。用 gh pr diff 和 git log 阅读任务分支上的拉取请求。",
-				"用 gh pr review --comment 在拉取请求上留言。不要批准或合并：这由人来做。",
-				"在任务里写一条评论，说明你发现的问题。",
+				"用 gh pr review --comment 在拉取请求上留言，并在任务里写一条评论，说明你发现的问题。",
+				"到合并阶段时，检查通过后用 gh pr merge 合并拉取请求；检查失败就退回并说明失败的内容。",
 			),
 		},
 	},
@@ -83,14 +91,16 @@ const ROLES: TemplateRole[] = [
 ];
 
 const RESULT = ["passed", "failed"];
+/** Build and Test pass only on passed tests: collab refuses a pass that says failed. */
+const PASSED: Condition = { field: "output.tests", in: ["passed"] };
 
 export const TEMPLATES: TeamTemplate[] = [
 	{
 		id: "software",
 		label: { en: "Software delivery", zh: "软件交付" },
 		description: {
-			en: "Build, Review, Test and Approve, with a builder, a reviewer and a tester, and the lead approving.",
-			zh: "开发、审查、测试、批准四个阶段，由开发、审查、测试三个角色完成，负责人最后批准。",
+			en: "Build, Review, Test and Merge, run by a builder, a reviewer and a tester. Tests must pass, and the reviewer never reviews its own change.",
+			zh: "开发、审查、测试、合并四个阶段，由开发、审查、测试三个智能体完成。测试必须通过，审查者不会审查自己的修改。",
 		},
 		roles: ROLES,
 		rounds: 3,
@@ -104,6 +114,7 @@ export const TEMPLATES: TeamTemplate[] = [
 					{ key: "pull_request", type: "link", title: { en: "Pull request", zh: "拉取请求" }, required: true },
 					{ key: "tests", type: "string", title: { en: "Tests", zh: "测试" }, enum: RESULT, required: true },
 				],
+				pass_if: [PASSED],
 			},
 			{
 				id: "stg_review",
@@ -112,6 +123,7 @@ export const TEMPLATES: TeamTemplate[] = [
 				on_changes: "stg_build",
 				guide: { en: "Review the pull request. Pass with your findings, or send it back with what to fix.", zh: "审查拉取请求。通过时写明审查意见，否则退回并说明要改什么。" },
 				outputs: [{ key: "findings", type: "string", title: { en: "Findings", zh: "审查意见" }, required: true }],
+				not_held_by: ["stg_build"],
 			},
 			{
 				id: "stg_test",
@@ -124,23 +136,34 @@ export const TEMPLATES: TeamTemplate[] = [
 					{ key: "tests", type: "string", title: { en: "Test result", zh: "测试结果" }, enum: RESULT, required: true },
 					{ key: "summary", type: "string", title: { en: "Summary", zh: "总结" }, required: true },
 				],
+				pass_if: [PASSED],
 			},
 			{
-				id: "stg_approve",
-				name: { en: "Approve", zh: "批准" },
-				holder: "lead",
-				guide: { en: "Check what each stage handed on, then merge the pull request and pass.", zh: "检查各阶段的交付，合并拉取请求后通过。" },
+				id: "stg_merge",
+				name: { en: "Merge", zh: "合并" },
+				holder: "reviewer",
+				on_changes: "stg_build",
+				guide: { en: "Merge the pull request once its checks pass, then pass. If they fail, send it back with what failed.", zh: "检查通过后合并拉取请求，然后通过；检查失败就退回并说明失败的内容。" },
 			},
 		],
+		approval: {
+			id: "stg_approve",
+			name: { en: "Approve", zh: "批准" },
+			holder: "lead",
+			on_changes: "stg_build",
+			guide: { en: "Check what each stage handed on, then merge the pull request and pass.", zh: "检查各阶段的交付，合并拉取请求后通过。" },
+			people_only: true,
+			not_held_by: ["stg_build"],
+		},
 		charter: {
 			en: lines(
-				"Done means: the change is in a pull request on the item's branch, its tests pass, it was reviewed and tested end to end, and the lead approved and merged it.",
+				"Done means: the change is in a pull request on the item's branch, its tests pass, it was reviewed and tested end to end, and it was merged.",
 				"Keep each pull request small and about one item.",
 				"Say on the item what you did and how you checked it.",
 				"When something is unclear, ask with a question rather than guess.",
 			),
 			zh: lines(
-				"完成的标准：修改在任务分支的拉取请求里，测试通过，经过审查和端到端测试，并由负责人批准合并。",
+				"完成的标准：修改在任务分支的拉取请求里，测试通过，经过审查和端到端测试，并已合并。",
 				"每个拉取请求保持小而专注于一项任务。",
 				"在任务里说明你做了什么、怎么验证的。",
 				"有不清楚的地方，提问，不要猜。",
@@ -163,15 +186,19 @@ export const templateOf = (id: TemplateId) => TEMPLATES.find((each) => each.id =
 /** A role as the admin set it in the form: its teammate's name, the platform agent it's built on, and its instructions. */
 export type RolePlan = { key: RoleKey; name: string; agent: string; external: boolean; instructions: string };
 /** Everything New work group makes. `list` is the work group once it's made, so a retry finishes it. */
-export type TeamPlan = { ref: string; template: TemplateId; language: Language; name: string; lead: string; people: string[]; roles: RolePlan[]; list?: string };
+export type TeamPlan = { ref: string; template: TemplateId; language: Language; name: string; lead: string; people: string[]; roles: RolePlan[]; list?: string; approve?: boolean };
+
+/** A template's stages, with its person approval in place of the last stage when asked for. */
+export const stagesOf = (template: TeamTemplate, approve = false): TemplateStage[] =>
+	approve && template.approval !== undefined ? [...template.stages.slice(0, -1), template.approval] : template.stages;
 
 /** The stages a template's workflow saves, with each role's holder. */
-export function workflowOf(template: TeamTemplate, language: Language, holders: Record<string, string>, lead: string) {
+export function workflowOf(template: TeamTemplate, language: Language, holders: Record<string, string>, lead: string, approve = false) {
 	return {
 		rounds: template.rounds,
 		lead,
 		auto_start: true,
-		stages: template.stages.map((stage) => ({
+		stages: stagesOf(template, approve).map((stage) => ({
 			id: stage.id,
 			name: stage.name[language],
 			holders: [stage.holder === "lead" ? lead : (holders[stage.holder] ?? "")],
@@ -179,6 +206,9 @@ export function workflowOf(template: TeamTemplate, language: Language, holders: 
 			...(stage.on_changes === undefined ? {} : { on_changes: stage.on_changes }),
 			...(stage.skip_when === undefined ? {} : { skip_when: stage.skip_when[language] }),
 			...(stage.outputs === undefined ? {} : { outputs: outputsOf(stage.outputs, language) }),
+			...(stage.people_only === true ? { people_only: true } : {}),
+			...(stage.not_held_by === undefined ? {} : { not_held_by: stage.not_held_by }),
+			...(stage.pass_if === undefined ? {} : { pass_if: stage.pass_if }),
 		})),
 	};
 }
@@ -281,7 +311,7 @@ export async function makeTeam(
 		onStep("workflow");
 		// Roles made by an earlier attempt hold their stages too.
 		for (const member of list.members ?? []) if (member.team_role !== undefined && holders[member.team_role] === undefined) holders[member.team_role] = member.user_id;
-		await setWorkflow(id, workflowOf(template, plan.language, holders, plan.lead));
+		await setWorkflow(id, workflowOf(template, plan.language, holders, plan.lead, plan.approve === true));
 	}
 	const charter = template.charter[plan.language];
 	if (charter !== "" && list.charter === undefined) {
