@@ -102,9 +102,8 @@ test("passing a stage with outputs: a refusal shows beside its field, and the ta
 	expect(item.stage).toBe("stg_test");
 	expect(w.handoffs.at(-1)?.output).toEqual({ pull_request: { url: "https://git.example.com/pay/pull/7" } });
 
-	// The history shows the hand-off: the stages, the note, and the link under its field's title.
-	await page.getByText("History").click();
-	const history = page.locator(".history");
+	// The Activity shows the hand-off: the stages, the note, and the link under its field's title.
+	const history = page.getByTestId("activity").locator('[data-kind="handoff"]').first();
 	await expect(history).toContainText("Build → Test");
 	await expect(history).toContainText("Built with a retry");
 	await expect(history.locator(".handoff-output")).toContainText("Pull request");
@@ -153,8 +152,9 @@ test("a teammate made before questions is brought up to date", async ({ page }) 
 	await expect(mark).toBeVisible();
 	await mark.getByRole("button", { name: "Update it" }).click();
 	await expect(mark).toHaveCount(0);
-	expect(w.automations[0]?.event_kinds).toHaveLength(9);
+	expect(w.automations[0]?.event_kinds).toHaveLength(10);
 	expect(w.automations[0]?.event_kinds).toContain("work_group.item_added");
+	expect(w.automations[0]?.event_kinds).toContain("work.agent_stalled");
 	expect(w.automations[0]?.instruction).toContain("work_brief");
 });
 
@@ -178,19 +178,19 @@ test("a work group in one look: the board, a task's hand-off, Home's turn and wh
 	// Home: the task reached a stage Ada holds, so it's her turn.
 	await page.goto("/t/ten_a/");
 	await page.getByRole("link", { name: "Your turn on Refund limit" }).click();
-	// The task: what Build handed on, at the top.
+	// The task: who handed it on, at the top, in one line; its note and outputs are in the Activity.
 	const handed = page.getByRole("group", { name: "Handed on" });
 	await expect(handed).toContainText("Builder");
 	await expect(handed).toContainText("passed Build");
-	await expect(handed).toContainText("Capped per day.");
-	await expect(handed.getByRole("link", { name: "https://git.example.com/pay/pull/7" })).toBeVisible();
+	await expect(handed).not.toContainText("Capped per day.");
+	await handed.getByRole("button", { name: "Show in Activity" }).click();
+	const move = page.getByTestId("activity").locator(".timeline-entry.move.pass");
+	await expect(move).toContainText("Capped per day.");
+	await expect(move.getByRole("link", { name: "https://git.example.com/pay/pull/7" })).toBeVisible();
 	// On a stage, the stage is the task's status: no To do, and cancelling is its own action.
-	await expect(page.locator(".stage-field")).toContainText("Test");
+	await expect(page.locator(".stage-now-name")).toHaveText("Test");
 	await expect(page.getByRole("combobox", { name: "Status" })).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Cancel task" })).toBeVisible();
-	// The history is a timeline, with the hand-off under the move.
-	await page.getByText("History").click();
-	await expect(page.locator(".timeline-entry.move.pass")).toContainText("Capped per day.");
 
 	// The board: a column per stage, Build without a runner, and a card dragged to another stage.
 	await page.goto(`/t/ten_a/work-groups/${list.id}`);
