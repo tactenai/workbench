@@ -14,6 +14,7 @@ import { NewTeamDialog, TeamSetup } from "../agents/Teams.tsx";
 import { setTeammatePaused, type Teammate } from "../agents/teammates.ts";
 import { ArchiveWorkGroupDialog } from "../agents/WindDown.tsx";
 import { WorkGroupCharter } from "./Charter.tsx";
+import { CodeHostCard } from "./CodeHost.tsx";
 import { PersonPicker } from "./PersonPicker.tsx";
 import { isClosed, ItemRow } from "./TasksPage.tsx";
 import { RunnerWaiting, useNoRunner, useRunners } from "./runners.tsx";
@@ -398,6 +399,7 @@ export function WorkGroupPage() {
 				<>
 					<WorkGroupWorkflow list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} counts={counts} />
 					<WorkGroupCharter list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} />
+					<CodeHostCard list={list.data} isOwner={isOwner && !isArchived} />
 				</>
 			)}
 			{view === "people" && (

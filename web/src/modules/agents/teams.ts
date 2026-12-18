@@ -1,5 +1,5 @@
 import type { Language } from "../../lib/i18n.tsx";
-import { type Condition, createWorkGroup, getWorkGroup, putWorkGroupMember, setCharter, setWorkflow, type StageOutputs, type WorkGroup } from "../collab/api.ts";
+import { type CodeEvent, type Condition, createWorkGroup, getWorkGroup, putWorkGroupMember, setCharter, setWorkflow, type StageOutputs, type WorkGroup } from "../collab/api.ts";
 import { DEFAULT_AUTONOMY } from "../collab/coordinator.ts";
 import { COORDINATOR_INSTRUCTIONS, createTeammate, finishTeammate, getIntake, listIntakeAutomations, listTeammates, newRunnerKey, putIntake, type Teammate } from "./teammates.ts";
 
@@ -28,6 +28,8 @@ export type TemplateStage = {
 	people_only?: boolean;
 	not_held_by?: string[];
 	pass_if?: Condition[];
+	/** The code host events that move a task at this stage, once the work group connects GitHub. */
+	code_events?: CodeEvent[];
 };
 export type TemplateId = "software" | "blank";
 /**
@@ -67,12 +69,12 @@ const ROLES: TemplateRole[] = [
 			en: lines(
 				"You review. Read the pull request on the item's branch with gh pr diff and git log.",
 				"Comment on the pull request with gh pr review --comment, and write one comment on the item with what you found.",
-				"At Merge, merge the pull request with gh pr merge once its checks pass. If they fail, send it back with what failed.",
+				"At Merge, merge the pull request with gh pr merge once its checks pass. With GitHub connected, the merge passes the stage; without it, pass after merging. If they fail, send it back with what failed.",
 			),
 			zh: lines(
 				"你负责代码审查。用 gh pr diff 和 git log 阅读任务分支上的拉取请求。",
 				"用 gh pr review --comment 在拉取请求上留言，并在任务里写一条评论，说明你发现的问题。",
-				"到合并阶段时，检查通过后用 gh pr merge 合并拉取请求；检查失败就退回并说明失败的内容。",
+				"到合并阶段时，检查通过后用 gh pr merge 合并拉取请求。连接了 GitHub 时，合并即通过本阶段；未连接时，合并后再通过。检查失败就退回并说明失败的内容。",
 			),
 		},
 	},
@@ -132,6 +134,7 @@ export const TEMPLATES: TeamTemplate[] = [
 				guide: { en: "Review the pull request. Pass with your findings, or send it back with what to fix.", zh: "审查拉取请求。通过时写明审查意见，否则退回并说明要改什么。" },
 				outputs: [{ key: "findings", type: "string", title: { en: "Findings", zh: "审查意见" }, required: true }],
 				not_held_by: ["stg_build"],
+				code_events: ["checks_failed"],
 			},
 			{
 				id: "stg_test",
@@ -145,13 +148,18 @@ export const TEMPLATES: TeamTemplate[] = [
 					{ key: "summary", type: "string", title: { en: "Summary", zh: "总结" }, required: true },
 				],
 				pass_if: [PASSED],
+				code_events: ["checks_failed"],
 			},
 			{
 				id: "stg_merge",
 				name: { en: "Merge", zh: "合并" },
 				holder: "reviewer",
 				on_changes: "stg_build",
-				guide: { en: "Merge the pull request once its checks pass, then pass. If they fail, send it back with what failed.", zh: "检查通过后合并拉取请求，然后通过；检查失败就退回并说明失败的内容。" },
+				guide: {
+					en: "Merge the pull request once its checks pass. With GitHub connected, the merge passes this stage; without it, pass after merging. If the checks fail, send it back with what failed.",
+					zh: "检查通过后合并拉取请求。连接了 GitHub 时，合并即通过本阶段；未连接时，合并后再点通过。检查失败就退回并说明失败的内容。",
+				},
+				code_events: ["merged"],
 			},
 		],
 		approval: {
@@ -159,9 +167,13 @@ export const TEMPLATES: TeamTemplate[] = [
 			name: { en: "Approve", zh: "批准" },
 			holder: "lead",
 			on_changes: "stg_build",
-			guide: { en: "Check what each stage handed on, then merge the pull request and pass.", zh: "检查各阶段的交付，合并拉取请求后通过。" },
+			guide: {
+				en: "Check what each stage handed on, then merge the pull request. With GitHub connected, the merge passes this stage; without it, pass after merging.",
+				zh: "检查各阶段的交付，然后合并拉取请求。连接了 GitHub 时，合并即通过本阶段；未连接时，合并后再点通过。",
+			},
 			people_only: true,
 			not_held_by: ["stg_build"],
+			code_events: ["merged"],
 		},
 		charter: {
 			en: lines(
@@ -222,6 +234,7 @@ export function workflowOf(template: TeamTemplate, language: Language, holders: 
 			...(stage.people_only === true ? { people_only: true } : {}),
 			...(stage.not_held_by === undefined ? {} : { not_held_by: stage.not_held_by }),
 			...(stage.pass_if === undefined ? {} : { pass_if: stage.pass_if }),
+			...(stage.code_events === undefined ? {} : { code_events: stage.code_events }),
 		})),
 	};
 }

@@ -112,6 +112,24 @@ export function useQuestions(item: Item) {
  * What a workflow move handed on: its note, and each output under its field's title. `children`, such as the report its maker
  * commented just before, goes in the same box.
  */
+/** A code host move's note, which collab writes from the event: its https links open the pull request or the check. */
+export function LinkedNote({ text }: { text: string }) {
+	const parts = text.split(/(https:\/\/[^\s]+)/g);
+	return (
+		<div className="plain" data-testid="code-host-note">
+			{parts.map((part, at) =>
+				part.startsWith("https://") ? (
+					<a key={at} href={part} target="_blank" rel="noreferrer noopener">
+						{part}
+					</a>
+				) : (
+					part
+				),
+			)}
+		</div>
+	);
+}
+
 export function HandoffResult({ handoff, item, children }: { handoff: Handoff | undefined; item: Item; children?: ReactNode }) {
 	const stage = handoff === undefined ? undefined : item.workflow?.workflow.stages.find((each) => each.id === handoff.from_stage);
 	const keys = handoff === undefined ? [] : Object.keys(handoff.output);
@@ -121,7 +139,7 @@ export function HandoffResult({ handoff, item, children }: { handoff: Handoff | 
 	const order = [...(stage?.outputs?.order ?? []).filter((key) => keys.includes(key)), ...keys.filter((key) => !(stage?.outputs?.order ?? []).includes(key))];
 	return (
 		<div className="move-result handoff-result">
-			{handoff.note !== "" && <Said text={handoff.note} by={handoff.by} />}
+			{handoff.note !== "" && (handoff.source === "code_host" ? <LinkedNote text={handoff.note} /> : <Said text={handoff.note} by={handoff.by} />)}
 			{order.length > 0 && (
 				<dl className="handoff-output">
 					{order.map((key) => {

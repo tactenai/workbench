@@ -65,6 +65,8 @@ test("a tenant admin makes a Software delivery work group", async ({ page }) => 
 	expect(list.workflow?.stages[2]?.pass_if).toEqual([{ field: "output.tests", in: ["passed"] }]);
 	expect(list.workflow?.stages[3]?.holders).toEqual([accounts[1]]);
 	expect(list.workflow?.stages.some((s) => s.people_only === true)).toBe(false);
+	// A new software team: Merge moves on a merged pull request, Review and Test on a failing check.
+	expect(list.workflow?.stages.map((s) => s.code_events)).toEqual([undefined, ["checks_failed"], ["checks_failed"], ["merged"]]);
 	expect(list.charter?.text).toContain("Done means");
 	await expect(page.getByRole("region", { name: "Board" })).toBeVisible();
 	await page.getByRole("tab", { name: "Workflow and charter" }).click();
@@ -80,7 +82,7 @@ test("a team that wants a person to approve gets Approve, held by the admin, in 
 	await expect(page.getByRole("dialog", { name: "Connect runners" })).toBeVisible();
 	const stages = w.lists[0]?.workflow?.stages ?? [];
 	expect(stages.map((s) => s.name)).toEqual(["Build", "Review", "Test", "Approve"]);
-	expect(stages[3]).toMatchObject({ holders: ["usr_a"], people_only: true, not_held_by: ["stg_build"] });
+	expect(stages[3]).toMatchObject({ holders: ["usr_a"], people_only: true, not_held_by: ["stg_build"], code_events: ["merged"] });
 });
 
 test("a Blank work group has its people and no workflow", async ({ page }) => {

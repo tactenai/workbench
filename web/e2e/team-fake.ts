@@ -4,7 +4,8 @@ import type { Page, Route } from "@playwright/test";
  * A fake of the routes a team's screens call, behind /api, kept in memory: t10-collab's work groups, workflows with stage outputs,
  * charters, items, hand-offs and questions, and stages' gates; t10-agent-control's teammates; t10-automations' intake automations; auth-server's
  * agent accounts. It applies collab's shape checks on a workflow and on a pass, so a screen that sends what collab would refuse
- * fails here too. `failNext` makes one route fail once, for a team made part way.
+ * fails here too. `failNext` makes one route fail once, for a team made part way. Code host hooks and the moves their deliveries
+ * make (`codeMove`) stand in for collab's code host events.
  */
 
 type Output = { type: string; title?: string; enum?: unknown[] };
@@ -26,11 +27,13 @@ type Stage = {
 	approvals?: number;
 	pass_if?: Condition[];
 	skip_by?: string;
+	code_events?: string[];
 };
+type CodeHook = { id: string; work_group_id: string; provider: "github"; name: string; path: string; created_by: string; created_at: string; deliveries: { id: string; event: string; pull_url?: string; outcome: string; items: string[]; at: string }[] };
 type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; lead_kind?: "person" | "agent"; escalate_to?: string; autonomy?: number; auto_start: boolean; updated_by: string; updated_at: string };
 type List = { id: string; name: string; ref?: string; template?: string; archived_at?: string | null; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean; team_role?: string }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
 type Item = { id: string; title: string; work_group_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string }[] };
-type Handoff = { id: string; item: string; from_stage?: string; to_stage?: string; result: string; round: number; by: string; to?: string; note: string; output: Record<string, unknown>; at: string; approvers?: string[] };
+type Handoff = { id: string; item: string; from_stage?: string; to_stage?: string; result: string; round: number; by: string; to?: string; note: string; output: Record<string, unknown>; at: string; approvers?: string[]; source?: string };
 type Question = { id: string; item_id: string; asker: string; to: string; first_to: string; question: string; answer?: string; answered_by?: string; state: string; asked_at: string; answered_at?: string };
 type Teammate = { id: string; account: string; agent: string; title: string; state: string; bundle_major: number; created_by: string; created_at: string; updated_at: string; version: number };
 type Automation = { id: string; name: string; agent: string; instruction: string; state: string; trigger: string; event_kinds: string[]; principal: string; notify_user?: string; runs_per_day: number; target?: string };
@@ -53,6 +56,9 @@ export class World {
 	items: Item[] = [];
 	events: { id: string; item_id: string; actor_user_id: string; kind: string; detail: Record<string, unknown>; at: string }[] = [];
 	handoffs: Handoff[] = [];
+	/** Code host hooks, by work group; `codeHooksOff` answers 503 code_hooks_off, as collab without CODE_HOOK_KEY. */
+	hooks: CodeHook[] = [];
+	codeHooksOff = false;
 	questions: Question[] = [];
 	teammates: Teammate[] = [];
 	automations: Automation[] = [];
@@ -123,6 +129,30 @@ export class World {
 		item.version++;
 		for (const q of this.questions) if (q.item_id === item.id && q.state === "open" && !item.owners.includes(q.asker)) q.state = "closed";
 		this.event(item.id, by, "workflow.moved", { from_stage: handoff.from_stage, to_stage: handoff.to_stage, to: handoff.to, result: result === "started" ? undefined : result, note, handoff_id: handoff.id, ...(when === undefined || when === "" ? {} : { when }) });
+	}
+
+	/**
+	 * A code host delivery's move, as collab makes it for an item whose stage takes the event: merged passes, checks_failed
+	 * sends it back, closed goes to the lead. The hook is the maker, with source code_host.
+	 */
+	codeMove(item: Item, hook: string, event: "merged" | "checks_failed" | "closed", note = "") {
+		const wf = this.list(item.work_group_id as string)?.workflow as Workflow;
+		const at = wf.stages.findIndex((stage) => stage.id === item.stage);
+		const stage = wf.stages[at] as Stage;
+		const to = event === "merged" ? wf.stages[at + 1] : event === "checks_failed" ? wf.stages.find((each) => each.id === stage.on_changes) : undefined;
+		const result = event === "merged" ? "pass" : event === "checks_failed" ? "changes" : "lead";
+		if (event === "checks_failed") item.rounds++;
+		const holders = to === undefined ? (event === "closed" ? [wf.lead] : []) : [to.holders[0] as string];
+		const handoff: Handoff = { id: id("hof"), item: item.id, from_stage: item.stage, to_stage: to?.id, result, round: item.rounds, by: hook, to: holders[0], note, output: {}, at: now(), source: "code_host" };
+		this.handoffs.push(handoff);
+		if (event === "merged" && to === undefined) item.status = "done";
+		else item.owners = holders;
+		item.stage = to?.id;
+		item.version++;
+		this.event(item.id, hook, "workflow.moved", {
+			from_stage: handoff.from_stage, to_stage: handoff.to_stage ?? "", to: handoff.to ?? "", result: event === "closed" ? undefined : result, note, handoff_id: handoff.id,
+			source: "code_host", hook_id: hook, delivery_id: id("dlv"), code_event: event, ...(event === "merged" && to === undefined ? { done: true } : {}), ...(event === "closed" ? { reason: "pull_request_closed" } : {}),
+		});
 	}
 
 	itemView(item: Item) {
@@ -231,6 +261,10 @@ export class World {
 			if ((stage.not_held_by ?? []).some((other) => stages.findIndex((each) => each.id === other) >= at || stages.findIndex((each) => each.id === other) < 0)) return "invalid_workflow";
 			if ((stage.pass_if ?? []).some((condition) => !closed(stage, condition, false))) return "invalid_workflow";
 			if ((stage.next ?? []).some((way) => way.if !== undefined && !closed(stage, way.if, true))) return "invalid_workflow";
+			const events = stage.code_events ?? [];
+			if (events.some((event) => !["merged", "checks_failed", "closed"].includes(event))) return "invalid_workflow";
+			if (events.includes("merged") && ((stage.outputs?.required.length ?? 0) > 0 || stage.approvals !== undefined || (stage.pass_if ?? []).length > 0 || ((stage.next ?? []).length > 1 && !(stage.next ?? []).some((way) => way.if !== undefined)))) return "invalid_workflow";
+			if (events.includes("checks_failed") && (stage.on_changes ?? "") === "") return "invalid_workflow";
 		}
 		return undefined;
 	}
@@ -389,6 +423,26 @@ function handle(route: Route, w: World) {
 			const teamRole = body?.team_role ?? was?.team_role;
 			if (method === "PUT") l.members.push({ user_id: member[1] as string, role: body?.role ?? "member", source: "manual", ...(teamRole === undefined || teamRole === "" ? {} : { team_role: teamRole }) });
 			return route.fulfill({ status: 204 });
+		}
+		if (rest === "/code-hooks" || rest.startsWith("/code-hooks/")) {
+			if (w.codeHooksOff) return error(503, "code_hooks_off", "code host hooks aren't set up on this deployment");
+			if (!owner) return error(l.members.some((m) => m.user_id === me) ? 403 : 404, "forbidden");
+			if (rest === "/code-hooks" && method === "GET") return json({ hooks: w.hooks.filter((h) => h.work_group_id === l.id) });
+			if (rest === "/code-hooks" && method === "POST") {
+				if (body?.provider !== "github" || String(body?.name ?? "").trim() === "") return error(400, "invalid_request");
+				if (w.hooks.filter((h) => h.work_group_id === l.id).length >= 5) return error(400, "too_many_hooks");
+				const hookID = `hk_${(++seq).toString(16).padStart(32, "0")}`;
+				const hook: CodeHook = { id: hookID, work_group_id: l.id, provider: "github", name: String(body?.name).trim(), path: `/hooks/v1/code/${hookID}`, created_by: me, created_at: now(), deliveries: [] };
+				w.hooks.push(hook);
+				return json({ ...hook, secret: "f".repeat(64) }, 201);
+			}
+			const gone = /^\/code-hooks\/(.+)$/.exec(rest);
+			if (gone !== null && method === "DELETE") {
+				if (!w.hooks.some((h) => h.id === gone[1] && h.work_group_id === l.id)) return error(404, "not_found");
+				w.hooks = w.hooks.filter((h) => h.id !== gone[1]);
+				return route.fulfill({ status: 204 });
+			}
+			return error(404, "not_found");
 		}
 		if (rest === "/workflow" && method === "PUT") {
 			if (!owner) return error(403, "forbidden");

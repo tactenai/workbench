@@ -6,7 +6,7 @@ import { Avatar } from "../../lib/ui.tsx";
 import { activity, type Entry } from "./activity.ts";
 import type { Comment, Handoff, Item, ItemEvent, Question } from "./api.ts";
 import { CommentBox } from "./CommentBox.tsx";
-import { eventKey, eventLabel } from "./events.ts";
+import { byCodeHost, CODE_HOST_NAME, codeHostLabel, eventKey, eventLabel } from "./events.ts";
 import { HandoffResult } from "./Questions.tsx";
 import { Said } from "./Said.tsx";
 import { stateLabel, type useItemType } from "./TypedItem.tsx";
@@ -72,9 +72,12 @@ export function TaskActivity({
 function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: Item; type: ReturnType<typeof useItemType>; handoffs: Map<string, Handoff> }) {
 	const { t } = useI18n();
 	const { name, named } = usePeople();
+	// A code host's move is GitHub's, not the hook's ID or a person's.
+	const github = entry.kind === "handoff" && byCodeHost(entry.event.detail);
+	const shownName = (actor: string) => (github ? CODE_HOST_NAME : name(actor));
 	const head = (what: ReactNode, actor = entry.actor, at = entry.at) => (
 		<div className="timeline-line">
-			<strong>{name(actor)}</strong>
+			<strong>{shownName(actor)}</strong>
 			{/* An agent account's ID starts with acc_, as auth-server issues them. */}
 			{actor.startsWith("acc_") && <span className="pill">{t("Agent")}</span>} {what}
 			<When at={at} />
@@ -82,7 +85,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 	);
 	const dot = (actor = entry.actor) => (
 		<span className="timeline-dot" aria-hidden="true">
-			<Avatar name={name(actor)} size={22} />
+			<Avatar name={shownName(actor)} size={22} />
 		</span>
 	);
 	switch (entry.kind) {
@@ -104,7 +107,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 					<div className="timeline-body">
 						{head(
 							<>
-								<span>{t(eventLabel(eventKey(event)))}</span>
+								<span>{github ? codeHostLabel(event.detail, (id) => item.workflow?.workflow.stages.find((stage) => stage.id === id)?.name ?? "", t) : t(eventLabel(eventKey(event)))}</span>
 								<span className="timeline-what">
 									{stageMove(event.detail, item)}
 									{handedTo(event, name, t)}
