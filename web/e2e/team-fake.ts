@@ -27,7 +27,7 @@ type Stage = {
 	pass_if?: Condition[];
 	skip_by?: string;
 };
-type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
+type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; lead_kind?: "person" | "agent"; escalate_to?: string; autonomy?: number; auto_start: boolean; updated_by: string; updated_at: string };
 type List = { id: string; name: string; ref?: string; template?: string; archived_at?: string | null; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean; team_role?: string }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
 type Item = { id: string; title: string; work_group_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string }[] };
 type Handoff = { id: string; item: string; from_stage?: string; to_stage?: string; result: string; round: number; by: string; to?: string; note: string; output: Record<string, unknown>; at: string; approvers?: string[] };
@@ -40,6 +40,8 @@ let seq = 0;
 const id = (prefix: string) => `${prefix}_${(++seq).toString(36)}${Date.now().toString(36)}`;
 
 export class World {
+	/** What agents used of each item's budget on a workflow an agent leads, as collab counts it. */
+	autonomyUsed: Record<string, number> = {};
 	me = "usr_a";
 	role: "admin" | "member" = "admin";
 	people: { user_id: string; display_name: string; agent?: boolean }[] = [
@@ -139,6 +141,7 @@ export class World {
 						workflow: wf,
 						stage: stage ?? null,
 						rounds: item.rounds,
+						...(wf.lead.startsWith("acc_") ? { autonomy_used: this.autonomyUsed[item.id] ?? 0 } : {}),
 						...(stage === undefined
 							? {}
 							: ways.length > 1
@@ -395,7 +398,16 @@ function handle(route: Route, w: World) {
 			for (const stage of stages)
 				for (const holder of stage.holders)
 					if (holder.startsWith("acc_") && !(w.intake[holder]?.everyone || w.intake[holder]?.work_groups.includes(l.id))) return error(422, "holder_not_accepting");
-			l.workflow = { work_group_id: l.id, version: (l.workflow?.version ?? 0) + 1, stages: stages.map((s) => ({ ...s, holder: s.holders[0] })), rounds: body?.rounds ?? 3, lead: body?.lead ?? me, auto_start: body?.auto_start ?? false, updated_by: me, updated_at: now() };
+			// Collab's lead checks: an agent lead is a member that takes the work group's work, with an owner who's a person to escalate to.
+			const lead: string = body?.lead ?? me;
+			const agentLead = lead.startsWith("acc_");
+			const escalate: string = body?.escalate_to ?? "";
+			const autonomy: number = body?.autonomy ?? 5;
+			if (agentLead && (escalate === "" || escalate.startsWith("acc_") || autonomy < 1 || autonomy > 20 || !l.members.some((m) => m.user_id === lead) || !l.members.some((m) => m.user_id === escalate && m.role === "owner") || !(w.intake[lead]?.everyone || w.intake[lead]?.work_groups.includes(l.id)))) return error(400, "invalid_workflow");
+			l.workflow = {
+				work_group_id: l.id, version: (l.workflow?.version ?? 0) + 1, stages: stages.map((s) => ({ ...s, holder: s.holders[0] })), rounds: body?.rounds ?? 3, lead, lead_kind: agentLead ? "agent" : "person",
+				...(agentLead ? { escalate_to: escalate, autonomy } : {}), auto_start: body?.auto_start ?? false, updated_by: me, updated_at: now(),
+			};
 			return json(l.workflow);
 		}
 		if (rest === "/charter") {

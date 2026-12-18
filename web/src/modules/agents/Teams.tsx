@@ -215,6 +215,7 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 											<input value={role.name} maxLength={100} aria-label={t("Teammate's name")} onChange={(event) => setRole(i, { name: event.target.value })} />
 										</label>
 										{stages.length > 0 && <span className="quiet">{t("Holds {stages}", { stages: stages.join(", ") })}</span>}
+										{role.key === "coordinator" && <span className="quiet">{t("Leads the workflow; {person} gets a task when its budget is spent", { person: nameOf(lead) })}</span>}
 									</div>
 									<div className="team-where" role="radiogroup" aria-label={t("Where {name} works", { name: role.name || (template?.name[language] ?? "") })}>
 										{choices.map((choice) => (
@@ -281,7 +282,17 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 							{chosen !== undefined && chosen.stages.length > 0 && (
 								<li>
 									<Check size={14} aria-hidden="true" />
-									<span>{t("The workflow, with new tasks starting at {stage}", { stage: chosen.stages[0]?.name[language] ?? "" })}</span>
+									{planned.some((role) => role.key === "coordinator") ? (
+										<span data-testid="team-review-coordinator">
+											{t("The workflow, led by {coordinator} with {person} to escalate to, and new tasks starting at {stage}", {
+												coordinator: planned.find((role) => role.key === "coordinator")?.name ?? "",
+												person: nameOf(lead),
+												stage: chosen.stages[0]?.name[language] ?? "",
+											})}
+										</span>
+									) : (
+										<span>{t("The workflow, with new tasks starting at {stage}", { stage: chosen.stages[0]?.name[language] ?? "" })}</span>
+									)}
 								</li>
 							)}
 							{chosen !== undefined && chosen.charter[language] !== "" && (

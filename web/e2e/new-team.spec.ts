@@ -13,6 +13,10 @@ async function fillSoftwareTeam(page: Page, name: string, approve = false) {
 	await dialog.getByLabel("Work group name").fill(name);
 	await dialog.getByRole("button", { name: "Next" }).click();
 	for (const role of ["builder", "reviewer", "tester"]) await expect(dialog.getByTestId(`team-role-${role}`).getByRole("radio", { name: /Coder/ })).toHaveAttribute("aria-checked", "true");
+	// The Coordinator holds no stage, so it starts in t10, and leads with the admin behind it.
+	const coordinator = dialog.getByTestId("team-role-coordinator");
+	await expect(coordinator.getByRole("radio", { name: /Assistant/ })).toHaveAttribute("aria-checked", "true");
+	await expect(coordinator).toContainText("Leads the workflow; Ada gets a task when its budget is spent");
 	await dialog.getByRole("button", { name: "Next" }).click();
 	return dialog;
 }
@@ -23,6 +27,7 @@ test("a tenant admin makes a Software delivery work group", async ({ page }) => 
 	const dialog = await fillSoftwareTeam(page, "Payments");
 	await expect(dialog.getByRole("list", { name: "Workflow" })).toContainText("Builder");
 	await expect(dialog).toContainText("Next you connect runners for Builder, Reviewer, Tester.");
+	await expect(dialog.getByTestId("team-review-coordinator")).toContainText("The workflow, led by Coordinator with Ada to escalate to");
 	await dialog.getByRole("button", { name: "Create work group" }).click();
 
 	// Connect runners: one key each, one script, and each teammate turns connected when its runner calls in.
@@ -30,9 +35,10 @@ test("a tenant admin makes a Software delivery work group", async ({ page }) => 
 	await runners.getByLabel("Repository").fill("git@github.com:acme/payments.git");
 	await runners.getByRole("button", { name: "Make runner keys" }).click();
 	const script = runners.getByLabel("Script that starts the runners");
-	for (const a of w.automations) await expect(script).toContainText(`T10_RUNNER_KEY=${w.runnerKeys[a.id]} t10-runner -repo payments-${a.name.split(" ")[0]?.toLowerCase()}`);
+	const external = w.automations.filter((a) => a.target === "external");
+	for (const a of external) await expect(script).toContainText(`T10_RUNNER_KEY=${w.runnerKeys[a.id]} t10-runner -repo payments-${a.name.split(" ")[0]?.toLowerCase()}`);
 	await expect(script).toContainText('git clone "$REPO" payments-builder');
-	for (const a of w.automations) w.runners[a.id] = 1;
+	for (const a of external) w.runners[a.id] = 1;
 	await expect(runners.getByTestId("runner-connected")).toHaveCount(3, { timeout: 10_000 });
 	await runners.getByRole("button", { name: "Open the work group" }).click();
 	await expect(page).toHaveURL(/\/work-groups\/lst_/);
@@ -40,12 +46,15 @@ test("a tenant admin makes a Software delivery work group", async ({ page }) => 
 	expect(w.lists).toHaveLength(1);
 	const list = w.lists[0]!;
 	expect(list.name).toBe("Payments");
-	expect(w.teammates.map((t) => t.title)).toEqual(["Builder", "Reviewer", "Tester"]);
+	expect(w.teammates.map((t) => t.title)).toEqual(["Builder", "Reviewer", "Tester", "Coordinator"]);
 	const accounts = w.teammates.map((t) => t.account);
 	expect(list.members.map((m) => m.user_id).sort()).toEqual(["usr_a", ...accounts].sort());
 	for (const account of accounts) expect(w.intake[account]?.work_groups).toEqual([list.id]);
-	expect(w.automations.map((a) => a.target)).toEqual(["external", "external", "external"]);
+	expect(w.automations.map((a) => a.target)).toEqual(["external", "external", "external", "session_per_ref"]);
 	for (const a of w.automations) expect(a.event_kinds).toContain("work.answered");
+	expect(w.automations[3]?.event_kinds).toContain("work.agent_stalled");
+	// The Coordinator leads, with the admin who made the team to escalate to.
+	expect(list.workflow).toMatchObject({ lead: accounts[3], lead_kind: "agent", escalate_to: "usr_a", autonomy: 5 });
 	// Agent-run: tests gate Build and Test, Review is kept from Build, and the Reviewer merges; nothing is people only.
 	expect(list.workflow?.stages.map((s) => s.name)).toEqual(["Build", "Review", "Test", "Merge"]);
 	expect(list.workflow?.stages[0]?.holders).toEqual([accounts[0]]);
@@ -114,7 +123,7 @@ test("a work group whose workflow save failed is finished from its list", async 
 	await setup.getByRole("button", { name: "Finish setup" }).click();
 	await expect(setup).toHaveCount(0);
 	expect(w.lists).toHaveLength(1);
-	expect(w.teammates).toHaveLength(3);
+	expect(w.teammates).toHaveLength(4);
 	expect(w.lists[0]?.workflow?.stages).toHaveLength(4);
 	expect(w.lists[0]?.charter).toBeDefined();
 	// Again on a complete team, nothing changes and nothing is offered.
@@ -141,14 +150,15 @@ test("another admin, in another browser, finishes a half-made work group from co
 	await serve(page, w);
 	await page.goto(`/t/ten_a/work-groups/${list.id}`);
 	const setup = page.getByTestId("team-setup");
-	// The renamed Builder still fills its role, so only the Tester and what comes after it are missing.
-	await expect(setup).toContainText("Missing: Tester, the workflow, the charter.");
+	// The renamed Builder still fills its role, so only the Tester, the Coordinator and what comes after them are missing.
+	await expect(setup).toContainText("Missing: Tester, Coordinator, the workflow, the charter.");
 	await setup.getByRole("button", { name: "Finish setup" }).click();
 	await expect(setup).toHaveCount(0);
-	expect(w.teammates.map((one) => one.title)).toEqual(["Ada's builder", "Reviewer", "Tester"]);
+	expect(w.teammates.map((one) => one.title)).toEqual(["Ada's builder", "Reviewer", "Tester", "Coordinator"]);
 	const tester = w.teammates[2]?.account;
 	expect(w.list(list.id)?.members.find((m) => m.user_id === tester)?.team_role).toBe("tester");
 	expect(w.list(list.id)?.workflow?.stages.map((stage) => stage.holders[0])).toEqual(["acc_b", "acc_r", tester, "acc_r"]);
+	expect(w.list(list.id)?.workflow).toMatchObject({ lead: w.teammates[3]?.account, escalate_to: "usr_lead" });
 });
 
 test("a complete work group whose teammate was renamed offers nothing to finish", async ({ page }) => {
@@ -230,7 +240,7 @@ test("a code role on an agent in t10 is warned, and a work group with no runners
 	await dialog.getByRole("button", { name: "Create work group" }).click();
 	const runners = page.getByRole("dialog", { name: "Connect runners" });
 	await expect(runners.getByRole("list", { name: "Runners" }).getByRole("listitem")).toHaveCount(2);
-	expect(w.automations.map((a) => a.target)).toEqual(["external", "session_per_ref", "external"]);
+	expect(w.automations.map((a) => a.target)).toEqual(["external", "session_per_ref", "external", "session_per_ref"]);
 	await runners.getByRole("button", { name: "Do this later" }).click();
 	await expect(page).toHaveURL(/\/work-groups\/lst_/);
 	await expect(page.getByRole("region", { name: "Board" })).toContainText("No runner");

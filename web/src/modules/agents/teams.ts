@@ -1,6 +1,7 @@
 import type { Language } from "../../lib/i18n.tsx";
 import { type Condition, createWorkGroup, getWorkGroup, putWorkGroupMember, setCharter, setWorkflow, type StageOutputs, type WorkGroup } from "../collab/api.ts";
-import { createTeammate, finishTeammate, getIntake, listIntakeAutomations, listTeammates, newRunnerKey, putIntake, type Teammate } from "./teammates.ts";
+import { DEFAULT_AUTONOMY } from "../collab/coordinator.ts";
+import { COORDINATOR_INSTRUCTIONS, createTeammate, finishTeammate, getIntake, listIntakeAutomations, listTeammates, newRunnerKey, putIntake, type Teammate } from "./teammates.ts";
 
 /**
  * A team is its work group: its members, its workflow with what each stage hands on, its charter, and the agent teammates
@@ -10,7 +11,7 @@ import { createTeammate, finishTeammate, getIntake, listIntakeAutomations, listT
 
 type Text = Record<Language, string>;
 
-export type RoleKey = "builder" | "reviewer" | "tester";
+export type RoleKey = "builder" | "reviewer" | "tester" | "coordinator";
 /** code: its instructions work in the team's repository, so its agent has to run beside the code, with a runner. */
 export type TemplateRole = { key: RoleKey; name: Text; instructions: Text; code: boolean };
 type TemplateOutput = { key: string; type: "string" | "number" | "boolean" | "link"; title: Text; enum?: string[]; required: boolean };
@@ -88,6 +89,13 @@ const ROLES: TemplateRole[] = [
 			zh: lines("你负责测试。在任务分支上运行完整测试和端到端测试。", "补上缺少的测试，提交并推送。", "在任务里说明运行了哪些测试、哪些通过、哪些失败。"),
 		},
 	},
+	{
+		// Holds no stage: it leads the workflow, so it gets what needs the lead, and a person only once its budget is spent.
+		key: "coordinator",
+		code: false,
+		name: { en: "Coordinator", zh: "协调员" },
+		instructions: COORDINATOR_INSTRUCTIONS,
+	},
 ];
 
 const RESULT = ["passed", "failed"];
@@ -99,8 +107,8 @@ export const TEMPLATES: TeamTemplate[] = [
 		id: "software",
 		label: { en: "Software delivery", zh: "软件交付" },
 		description: {
-			en: "Build, Review, Test and Merge, run by a builder, a reviewer and a tester. Tests must pass, and the reviewer never reviews its own change.",
-			zh: "开发、审查、测试、合并四个阶段，由开发、审查、测试三个智能体完成。测试必须通过，审查者不会审查自己的修改。",
+			en: "Build, Review, Test and Merge, run by a builder, a reviewer and a tester, with a coordinator as lead that a person backs up. Tests must pass, and the reviewer never reviews its own change.",
+			zh: "开发、审查、测试、合并四个阶段，由开发、审查、测试三个智能体完成，协调员担任负责人，由一位人员兜底。测试必须通过，审查者不会审查自己的修改。",
 		},
 		roles: ROLES,
 		rounds: 3,
@@ -192,11 +200,16 @@ export type TeamPlan = { ref: string; template: TemplateId; language: Language; 
 export const stagesOf = (template: TeamTemplate, approve = false): TemplateStage[] =>
 	approve && template.approval !== undefined ? [...template.stages.slice(0, -1), template.approval] : template.stages;
 
-/** The stages a template's workflow saves, with each role's holder. */
+/**
+ * The workflow a template saves, with each role's holder. A team with a coordinator has it as the lead, with `lead`, the
+ * person who made the team, to escalate to; a person-held stage, such as Approve, is still that person's.
+ */
 export function workflowOf(template: TeamTemplate, language: Language, holders: Record<string, string>, lead: string, approve = false) {
+	const coordinator = holders.coordinator;
 	return {
 		rounds: template.rounds,
-		lead,
+		lead: coordinator ?? lead,
+		...(coordinator === undefined ? {} : { escalate_to: lead, autonomy: DEFAULT_AUTONOMY }),
 		auto_start: true,
 		stages: stagesOf(template, approve).map((stage) => ({
 			id: stage.id,
@@ -237,7 +250,8 @@ export function missingParts(list: WorkGroup, language: Language): Missing {
 	const template = templateOf(list.template);
 	const filled = new Set((list.members ?? []).flatMap((member) => (member.team_role === undefined || member.team_role === "" ? [] : [member.team_role])));
 	return {
-		roles: template.roles.filter((role) => !filled.has(role.key)),
+		// A team whose workflow a person already leads lacks no coordinator: one would lead nothing.
+		roles: template.roles.filter((role) => !filled.has(role.key) && !(role.key === "coordinator" && list.workflow !== undefined && list.workflow.lead_kind !== "agent")),
 		workflow: template.stages.length > 0 && list.workflow === undefined,
 		charter: template.charter[language] !== "" && list.charter === undefined,
 	};
@@ -254,8 +268,9 @@ export function finishPlan(list: WorkGroup, language: Language, lead: string, ch
 		template: list.template,
 		language,
 		name: list.name,
-		// The workflow's lead, or, before it was saved, the work group's first owner who's a person: who made the team.
-		lead: list.workflow?.lead ?? list.members?.find((member) => member.role === "owner" && !member.user_id.startsWith("acc_"))?.user_id ?? lead,
+		// The workflow's lead, its person to escalate to when an agent leads it, or, before it was saved, the work group's
+		// first owner who's a person: who made the team.
+		lead: (list.workflow?.lead_kind === "agent" ? list.workflow.escalate_to : list.workflow?.lead) ?? list.members?.find((member) => member.role === "owner" && !member.user_id.startsWith("acc_"))?.user_id ?? lead,
 		people: [],
 		list: list.id,
 		roles: missing.roles.map((role) => {

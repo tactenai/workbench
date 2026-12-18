@@ -132,7 +132,23 @@ export type Question = {
 	/** When it was withdrawn or closed. */
 	ended_at?: string;
 };
-export type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
+/**
+ * `lead_kind` agent: the lead is the coordinator, an agent teammate, with `escalate_to`, the person an item goes to once
+ * agents have used its `autonomy` since a person last acted on it.
+ */
+export type Workflow = {
+	work_group_id: string;
+	version: number;
+	stages: Stage[];
+	rounds: number;
+	lead: string;
+	lead_kind?: "person" | "agent";
+	escalate_to?: string;
+	autonomy?: number;
+	auto_start: boolean;
+	updated_by: string;
+	updated_at: string;
+};
 /** Where a result takes an item: a stage and its holder (or holders, one picked at the move), done, or the lead when it went back too often. */
 export type Step = {
 	stage?: string;
@@ -143,7 +159,7 @@ export type Step = {
 	when?: string;
 	if?: Condition;
 	done?: boolean;
-	reason?: "rounds" | "holder_gone" | "separation_of_duties" | "too_few_approvers";
+	reason?: "rounds" | "holder_gone" | "separation_of_duties" | "too_few_approvers" | "autonomy_spent" | "coordinator";
 };
 /**
  * `ways` replaces `pass` at a stage that goes on to several: the holder passes `to` one of them, unless `checked`, when collab picks.
@@ -160,6 +176,8 @@ export type Place = {
 	checked?: boolean;
 	excluded?: string[];
 	approvals?: { needed: number; given: string[] };
+	/** On a workflow an agent leads: what agents used of the item's budget since a person last acted on it. */
+	autonomy_used?: number;
 };
 
 export type LinkKind = "pull_request" | "commit" | "build" | "document" | "other";
@@ -357,6 +375,8 @@ export function outputProblems(error: unknown): Record<string, "missing" | "inva
 /** The refusals a stage's gates give, which the task page explains. */
 export const GATE_ERRORS = ["gate_failed", "people_only", "separation_of_duties", "way_mismatch", "already_approved"] as const;
 export type GateRefusal = (typeof GATE_ERRORS)[number];
+/** The coordinator's refusals: a tool only the lead may use, and a spent budget. */
+export const COORDINATOR_ERRORS = ["not_lead", "autonomy_spent"] as const;
 /** Which gate refused a move, or undefined for any other error. */
 export function gateRefusal(error: unknown): GateRefusal | undefined {
 	if (!(error instanceof ApiError)) return undefined;
@@ -393,7 +413,7 @@ export const putWorkGroupMember = (id: string, user: string, role: WorkGroupRole
 /** Rename, archive, or link a team. An empty `org_unit_id` clears the link. */
 export const updateWorkGroup = (id: string, patch: { name?: string; archived?: boolean; org_unit_id?: string }) => send<WorkGroup>("PATCH", `/work-groups/${id}`, patch);
 export const removeWorkGroupMember = (id: string, user: string) => send<void>("DELETE", `/work-groups/${id}/members/${user}`);
-export const setWorkflow = (id: string, workflow: { stages: Omit<Stage, "holder">[]; rounds: number; lead: string; auto_start: boolean }) => send<Workflow>("PUT", `/work-groups/${id}/workflow`, workflow);
+export const setWorkflow = (id: string, workflow: { stages: Omit<Stage, "holder">[]; rounds: number; lead: string; escalate_to?: string; autonomy?: number; auto_start: boolean }) => send<Workflow>("PUT", `/work-groups/${id}/workflow`, workflow);
 export const removeWorkflow = (id: string) => send<void>("DELETE", `/work-groups/${id}/workflow`);
 
 /** A task whose owners left or are suspended, as an admin sees it: its title and owners, never the work. */

@@ -7,6 +7,8 @@ import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Empty, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { type Condition, getWorkGroup, removeWorkflow, setWorkflow, type Stage, type Way, type WorkGroup } from "./api.ts";
+import { getIntake } from "../agents/teammates.ts";
+import { clampAutonomy, DEFAULT_AUTONOMY, isAgent, leadProblems, MAX_AUTONOMY } from "./coordinator.ts";
 import { conditionOutputs, gateProblems, MAX_APPROVALS, MIN_APPROVALS, PRIORITY, pruneConditions, separationStarves, valuesOf, valueText } from "./gates.ts";
 import { type Crossing, crossings, stageStep, waysOf } from "./layout.ts";
 import { draftOutputs, keyOf, MAX_OUTPUTS, type OutputDraft, type OutputKind, toStageOutputs } from "./outputs.ts";
@@ -145,11 +147,17 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 	const [stages, setStages] = useState<Draft[]>(() => (current?.stages ?? []).map(draftOf));
 	const [rounds, setRounds] = useState(current?.rounds ?? 3);
 	const [lead, setLead] = useState(current?.lead ?? (owners.some((owner) => owner.user_id === me.user_id) ? me.user_id : (owners[0]?.user_id ?? "")));
+	// An agent lead, the coordinator, names a person to escalate to and its budget per task.
+	const [escalateTo, setEscalateTo] = useState(current?.escalate_to ?? (owners.some((owner) => owner.user_id === me.user_id) ? me.user_id : (owners[0]?.user_id ?? "")));
+	const [autonomy, setAutonomy] = useState(current?.autonomy ?? DEFAULT_AUTONOMY);
+	// Who may send an agent lead work, read when this admin may read it; collab checks it at the save either way.
+	const intake = useQuery({ queryKey: ["intake", lead], queryFn: () => getIntake(lead), enabled: isAgent(lead), retry: false, staleTime: 60_000 });
 	// A list with a route rarely wants tasks claimed outside it, so a new workflow starts each new task.
 	const [autoStart, setAutoStart] = useState(current?.auto_start ?? true);
 	const [selected, setSelected] = useState<string>(() => stages[0]?.id ?? "settings");
-	const [initial] = useState(() => JSON.stringify({ stages, rounds, lead, autoStart }));
-	const dirty = JSON.stringify({ stages, rounds, lead, autoStart }) !== initial;
+	const leading = isAgent(lead) ? { escalateTo, autonomy } : {};
+	const [initial] = useState(() => JSON.stringify({ stages, rounds, lead, autoStart, leading }));
+	const dirty = JSON.stringify({ stages, rounds, lead, autoStart, leading }) !== initial;
 
 	const change = (id: string, patch: Partial<Draft>) => setStages((all) => all.map((stage) => (stage.id === id ? { ...stage, ...patch } : stage)));
 	// A way back must point to a stage before, so a new order drops any that no longer does; and nothing passes over the first stage.
@@ -242,8 +250,12 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 			if (own.length > 0) found[stage.id] = [...(found[stage.id] ?? []), ...own];
 		});
 		if (lead === "") found.settings = [t("Choose a lead")];
+		const leadOwn = leadProblems(lead, escalateTo, intake.data, list.id).map((problem) =>
+			problem === "escalate_to" ? t("Choose a person to escalate to") : t("{agent} doesn't take work from this work group: open it to the work group under Agent teammates", { agent: name(lead) }),
+		);
+		if (leadOwn.length > 0) found.settings = [...(found.settings ?? []), ...leadOwn];
 		return found;
-	}, [stages, lead, t, name]);
+	}, [stages, lead, escalateTo, intake.data, list.id, t, name]);
 	const attention = Object.values(problems).flat().length;
 	const crossed = useMemo(() => crossings(stages), [stages]);
 	const toCheck = Object.keys(crossed).length;
@@ -253,6 +265,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 			setWorkflow(list.id, {
 				rounds,
 				lead,
+				...(isAgent(lead) ? { escalate_to: escalateTo, autonomy } : {}),
 				auto_start: autoStart,
 				stages: stages.map((stage) => {
 					const named = keyed(stage.outputs);
@@ -369,7 +382,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 					</div>
 					<div className="wf-panel">
 						{stage === undefined ? (
-							<Settings list={list} lead={lead} setLead={setLead} rounds={rounds} setRounds={setRounds} autoStart={autoStart} setAutoStart={setAutoStart} first={stages[0]?.name.trim() ?? ""} />
+							<Settings list={list} problems={problems.settings ?? []} lead={lead} setLead={setLead} escalateTo={escalateTo} setEscalateTo={setEscalateTo} autonomy={autonomy} setAutonomy={setAutonomy} rounds={rounds} setRounds={setRounds} autoStart={autoStart} setAutoStart={setAutoStart} first={stages[0]?.name.trim() ?? ""} />
 						) : (
 							<StagePanel
 								list={list}
@@ -408,16 +421,23 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 	);
 }
 
-function Settings(props: { list: WorkGroup; lead: string; setLead(lead: string): void; rounds: number; setRounds(rounds: number): void; autoStart: boolean; setAutoStart(on: boolean): void; first: string }) {
+function Settings(props: { list: WorkGroup; problems: string[]; lead: string; setLead(lead: string): void; escalateTo: string; setEscalateTo(id: string): void; autonomy: number; setAutonomy(n: number): void; rounds: number; setRounds(rounds: number): void; autoStart: boolean; setAutoStart(on: boolean): void; first: string }) {
 	const { t } = useI18n();
 	const { name } = usePeople();
 	const owners = (props.list.members ?? []).filter((member) => !member.user_id.startsWith("acc_") && member.role === "owner");
+	const agents = (props.list.members ?? []).filter((member) => isAgent(member.user_id));
+	const coordinator = isAgent(props.lead);
 	return (
 		<>
 			<div className="wf-panel-head">
 				<Settings2 size={16} aria-hidden="true" />
 				<h3>{t("Workflow settings")}</h3>
 			</div>
+			{props.problems.length > 0 && (
+				<p className="inline-error" role="status">
+					{props.problems.join(". ")}
+				</p>
+			)}
 			<div className="wf-panel-grid">
 				<section className="wf-section">
 					<h4>{t("Start and escalation")}</h4>
@@ -429,13 +449,50 @@ function Settings(props: { list: WorkGroup; lead: string; setLead(lead: string):
 						{t("Lead")}
 						<select value={props.lead} onChange={(event) => props.setLead(event.target.value)}>
 							{props.lead === "" && <option value="">{t("Choose…")}</option>}
-							{owners.map((owner) => (
-								<option key={owner.user_id} value={owner.user_id}>
-									{name(owner.user_id)}
-								</option>
-							))}
+							<optgroup label={t("People")}>
+								{owners.map((owner) => (
+									<option key={owner.user_id} value={owner.user_id}>
+										{name(owner.user_id)}
+									</option>
+								))}
+							</optgroup>
+							{agents.length > 0 && (
+								<optgroup label={t("Agent teammates")}>
+									{agents.map((agent) => (
+										<option key={agent.user_id} value={agent.user_id}>
+											{name(agent.user_id)}
+										</option>
+									))}
+								</optgroup>
+							)}
 						</select>
 					</label>
+					{coordinator && (
+						<>
+							<label>
+								{t("Escalate to")}
+								<select value={props.escalateTo} onChange={(event) => props.setEscalateTo(event.target.value)} data-testid="wf-escalate-to">
+									{props.escalateTo === "" && <option value="">{t("Choose…")}</option>}
+									{owners.map((owner) => (
+										<option key={owner.user_id} value={owner.user_id}>
+											{name(owner.user_id)}
+										</option>
+									))}
+								</select>
+							</label>
+							<label>
+								{t("Autonomy per task")}
+								<input type="number" min={1} max={MAX_AUTONOMY} value={props.autonomy} onChange={(event) => props.setAutonomy(clampAutonomy(Number(event.target.value)))} data-testid="wf-autonomy" />
+							</label>
+							<p className="wf-help" data-testid="wf-coordinator-help">
+								{t("{agent} coordinates: it gets what needs the lead, and may resume, move and start tasks. Each time it does, or a task comes to it, uses one of the task's {n}. When they're used up, the task goes to {person}. Any person acting on the task gives them back.", {
+									agent: name(props.lead),
+									n: props.autonomy,
+									person: props.escalateTo === "" ? t("the person to escalate to") : name(props.escalateTo),
+								})}
+							</p>
+						</>
+					)}
 					<label>
 						{t("Times a task may go back")}
 						<input type="number" min={1} max={20} value={props.rounds} onChange={(event) => props.setRounds(Math.min(20, Math.max(1, Number(event.target.value) || 1)))} />
