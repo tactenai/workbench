@@ -84,7 +84,12 @@ export type Stage = {
 	skip_when?: string;
 	outputs?: StageOutputs;
 	next?: Way[];
+	/** The work group's code host events that move a task at this stage without its holder (t10-collab's docs/code-host.md). */
+	code_events?: CodeEvent[];
 } & Gates;
+/** A code host event a stage may move on: merged passes it, checks_failed sends the task back, closed gives it to the lead. */
+export type CodeEvent = "merged" | "checks_failed" | "closed";
+export const CODE_EVENTS: CodeEvent[] = ["merged", "checks_failed", "closed"];
 /**
  * A stage's gates, all off unless an owner turns them on: only people hold it; whoever did one of `not_held_by` doesn't;
  * `approvals` different people must pass it; its outputs must meet `pass_if`; only people may skip it with `skip_by: "people"`.
@@ -114,7 +119,23 @@ export type Handoff = {
 	at: string;
 	/** Who approved, on the pass that completed a stage's approvals. */
 	approvers?: string[];
+	/** Who made the move: code_host for a code host hook's, whose ID is `by`. */
+	source?: "person" | "agent" | "code_host";
 };
+/** A work group's code host hook. `secret` is only in the answer to adding it. */
+export type CodeHook = {
+	id: string;
+	work_group_id: string;
+	provider: "github";
+	name: string;
+	path: string;
+	created_by: string;
+	created_at: string;
+	secret?: string;
+	deliveries: CodeDelivery[];
+};
+/** A delivery a hook took, and what it did. */
+export type CodeDelivery = { id: string; event: string; pull_url?: string; outcome: "moved" | "no_item" | "no_stage" | "stale_commit" | "ignored"; items: string[]; at: string };
 /** A question an item's owner asked a member who can read it. `to` is who is asked now; `first_to` who was asked first. */
 export type Question = {
 	id: string;
@@ -415,6 +436,9 @@ export const updateWorkGroup = (id: string, patch: { name?: string; archived?: b
 export const removeWorkGroupMember = (id: string, user: string) => send<void>("DELETE", `/work-groups/${id}/members/${user}`);
 export const setWorkflow = (id: string, workflow: { stages: Omit<Stage, "holder">[]; rounds: number; lead: string; escalate_to?: string; autonomy?: number; auto_start: boolean }) => send<Workflow>("PUT", `/work-groups/${id}/workflow`, workflow);
 export const removeWorkflow = (id: string) => send<void>("DELETE", `/work-groups/${id}/workflow`);
+export const listCodeHooks = async (id: string) => (await request<{ hooks: CodeHook[] }>(`${base}/work-groups/${id}/code-hooks`)).hooks;
+export const addCodeHook = (id: string, name: string) => postJSON<CodeHook>(`${base}/work-groups/${id}/code-hooks`, { provider: "github", name });
+export const removeCodeHook = (id: string, hook: string) => send<void>("DELETE", `/work-groups/${id}/code-hooks/${hook}`);
 
 /** A task whose owners left or are suspended, as an admin sees it: its title and owners, never the work. */
 export type QueuedItem = { id: string; title: string; status: Status; owners: string[]; reason: "no_successor" | "owner_suspended"; queued_at: string };

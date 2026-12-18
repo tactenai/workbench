@@ -1,15 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ArrowLeft, ArrowRight, Bot, ChevronLeft, FastForward, FileQuestion, GitMerge, Flag, Plus, Route, Settings2, ShieldCheck, Split, Trash2, Undo2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Bot, ChevronLeft, FastForward, FileQuestion, GitMerge, GitPullRequest, Flag, Plus, Route, Settings2, ShieldCheck, Split, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../../lib/api.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Empty, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { type Condition, getWorkGroup, removeWorkflow, setWorkflow, type Stage, type Way, type WorkGroup } from "./api.ts";
+import { CODE_EVENTS, type CodeEvent, type Condition, getWorkGroup, removeWorkflow, setWorkflow, type Stage, type Way, type WorkGroup } from "./api.ts";
 import { getIntake } from "../agents/teammates.ts";
 import { clampAutonomy, DEFAULT_AUTONOMY, isAgent, leadProblems, MAX_AUTONOMY } from "./coordinator.ts";
-import { conditionOutputs, gateProblems, MAX_APPROVALS, MIN_APPROVALS, PRIORITY, pruneConditions, separationStarves, valuesOf, valueText } from "./gates.ts";
+import { codeEventProblems, conditionOutputs, gateProblems, MAX_APPROVALS, MIN_APPROVALS, PRIORITY, pruneConditions, separationStarves, valuesOf, valueText } from "./gates.ts";
 import { type Crossing, crossings, stageStep, waysOf } from "./layout.ts";
 import { draftOutputs, keyOf, MAX_OUTPUTS, type OutputDraft, type OutputKind, toStageOutputs } from "./outputs.ts";
 import { useNoRunner } from "./runners.tsx";
@@ -37,6 +37,8 @@ type Draft = {
 	approvals: number;
 	pass_if: Condition[];
 	skip_by: "anyone" | "people";
+	/** The work group's code host events that move a task at this stage. */
+	code_events: CodeEvent[];
 };
 
 const MAX_HOLDERS = 8;
@@ -58,6 +60,7 @@ const draftOf = (stage: Partial<Stage>): Draft => ({
 	approvals: stage.approvals ?? 0,
 	pass_if: stage.pass_if ?? [],
 	skip_by: stage.skip_by ?? "anyone",
+	code_events: stage.code_events ?? [],
 });
 
 /** A condition's output field with its key as saved: a new output's key is made from its title only on save. */
@@ -235,6 +238,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 			if (stage.holders.length === 0) own.push(t("Choose who holds it"));
 			for (const each of stage.outputs) if (each.kind === "choice" && each.title.trim() !== "" && each.options.split(/[,，]/).every((option) => option.trim() === "")) own.push(t("{output} needs its values", { output: each.title.trim() }));
 			own.push(...gateProblems(stage, t, name));
+			own.push(...codeEventProblems(stage, t));
 			if (own.length > 0) found[stage.id] = own;
 		}
 		// The ways collab refuses: each to a later stage, a when on each of several, none after the last, and every stage reached.
@@ -285,6 +289,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 						...(stage.people_only && stage.approvals >= MIN_APPROVALS ? { approvals: stage.approvals } : {}),
 						...(stage.pass_if.length === 0 ? {} : { pass_if: stage.pass_if.map((condition) => rekey(condition, keys)) }),
 						skip_by: stage.skip_when.trim() === "" ? ("anyone" as const) : stage.skip_by,
+						...(stage.code_events.length === 0 ? {} : { code_events: CODE_EVENTS.filter((each) => stage.code_events.includes(each)) }),
 					};
 				}),
 			}),
@@ -562,6 +567,7 @@ function StagePanel({ list, stage, index, earlier, later, count, problems, cross
 						<OutputsEditor stage={stage} label={label} onChange={(outputs) => onChange({ outputs, ...pruneConditions(stage, outputs) })} />
 					</section>
 					<GatesEditor stage={stage} earlier={earlier} stages={stages} label={label} onChange={onChange} />
+					<CodeEventsEditor stage={stage} label={label} onChange={onChange} />
 				</div>
 			</div>
 		</>
@@ -780,6 +786,37 @@ function GatesEditor({ stage, earlier, stages, label, onChange }: { stage: Draft
 					<span>{t("Only people may skip it")}</span>
 				</label>
 			)}
+		</section>
+	);
+}
+
+/** The labels of a stage's code events, as the editor shows them. */
+export const CODE_EVENT_LABELS: Record<CodeEvent, string> = {
+	merged: "Pull request merged: pass",
+	checks_failed: "A check failed: send back",
+	closed: "Closed without merging: to the lead",
+};
+
+/** Which of the work group's GitHub events move a task at this stage without its holder, each with its fixed effect. */
+function CodeEventsEditor({ stage, label, onChange }: { stage: Draft; label: string; onChange(patch: Partial<Draft>): void }) {
+	const { t } = useI18n();
+	return (
+		<section className="wf-section" aria-label={t("GitHub events of {stage}", { stage: label })}>
+			<h4>
+				<GitPullRequest size={15} aria-hidden="true" />
+				{t("Moves on GitHub events")}
+			</h4>
+			{CODE_EVENTS.map((event) => (
+				<label key={event} className="with-label">
+					<input
+						type="checkbox"
+						checked={stage.code_events.includes(event)}
+						onChange={(e) => onChange({ code_events: e.target.checked ? [...stage.code_events, event] : stage.code_events.filter((each) => each !== event) })}
+					/>
+					<span>{t(CODE_EVENT_LABELS[event])}</span>
+				</label>
+			))}
+			<p className="wf-help">{t("For a task linked to the pull request. Nothing moves until a hook is connected under Code host on the work group's page.")}</p>
 		</section>
 	);
 }

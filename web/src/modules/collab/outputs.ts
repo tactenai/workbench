@@ -59,7 +59,7 @@ export function toStageOutputs(drafts: OutputDraft[]): StageOutputs | undefined 
 }
 
 /** The problems collab would answer `invalid_workflow` or `invalid_request` for, by stage name; empty when it would save. */
-export function checkWorkflow(stages: Pick<Stage, "name" | "outputs" | "on_changes" | "id" | "skip_when">[]): string[] {
+export function checkWorkflow(stages: (Pick<Stage, "name" | "outputs" | "on_changes" | "id" | "skip_when"> & Partial<Pick<Stage, "code_events" | "approvals" | "pass_if" | "next">>)[]): string[] {
 	const problems: string[] = [];
 	if (stages.length === 0 || stages.length > 12) problems.push("a workflow has 1 to 12 stages");
 	const seen = new Set<string>();
@@ -68,6 +68,12 @@ export function checkWorkflow(stages: Pick<Stage, "name" | "outputs" | "on_chang
 		if (index === 0 && (stage.skip_when ?? "") !== "") problems.push("the first stage can't be skipped");
 		if (stage.on_changes !== undefined && stage.on_changes !== "" && !seen.has(stage.on_changes)) problems.push(`${stage.name}: changes go back only to an earlier stage`);
 		if (stage.id !== undefined) seen.add(stage.id);
+		const events = stage.code_events ?? [];
+		if (events.includes("merged")) {
+			if ((stage.outputs?.required.length ?? 0) > 0 || (stage.approvals ?? 0) > 0 || (stage.pass_if ?? []).length > 0) problems.push(`${stage.name}: a stage taking merged owes no required outputs, approvals or pass_if`);
+			if ((stage.next ?? []).length > 1 && !(stage.next ?? []).some((way) => way.if !== undefined)) problems.push(`${stage.name}: a stage taking merged has one way or checked ways`);
+		}
+		if (events.includes("checks_failed") && (stage.on_changes ?? "") === "") problems.push(`${stage.name}: a stage taking checks_failed needs on_changes`);
 		const outputs = stage.outputs;
 		if (outputs === undefined) return;
 		const keys = Object.keys(outputs.properties);

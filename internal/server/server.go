@@ -120,6 +120,12 @@ func (s *Server) Handler() http.Handler {
 		s.Proxy.RunnerFiles(w, r, r.PathValue("path"))
 	}))
 
+	// A work group's code host: no session and no browser either. The hook's
+	// signature passes through with the body, and collab checks it.
+	handle("POST /hooks/v1/code/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.Proxy.CodeHook(w, r, r.PathValue("path"))
+	}))
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		proxy.WriteError(w, http.StatusNotFound, "not_found", "no such route")
 	})

@@ -9,6 +9,7 @@ import { getWorkGroup, type Item, listHandoffs, type Stage, type WorkGroup, type
 import { type AgentWork, AgentWorkBadge, needsPerson, useAgentWork, useAgentWorkText } from "./agentWork.tsx";
 import { stageStep } from "./layout.ts";
 import { usePeople } from "./usePeople.ts";
+import { CODE_HOST_NAME } from "./events.ts";
 import "./team.css";
 
 /**
@@ -284,8 +285,8 @@ export function StageHandoff({ item, onShow }: { item: Item; onShow?: (handoff: 
 	if (shown === undefined) return null;
 	return (
 		<div className={`task-handoff-line${shown.result === "changes" ? " changes" : ""}`} aria-label={t("Handed on")} role="group">
-			<Avatar name={name(shown.by)} size={20} />
-			<strong>{name(shown.by)}</strong>
+			<Avatar name={shown.source === "code_host" ? CODE_HOST_NAME : name(shown.by)} size={20} />
+			<strong>{shown.source === "code_host" ? CODE_HOST_NAME : name(shown.by)}</strong>
 			{shown.by.startsWith("acc_") && <Bot size={12} aria-label={t("Agent")} />}
 			<span>
 				{shown.result === "changes"

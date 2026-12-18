@@ -73,6 +73,28 @@ export function eventKey(event: { kind: string; detail: Record<string, unknown> 
 	return typeof event.detail.result === "string" ? `workflow.moved.${event.detail.result}` : event.kind;
 }
 
+/** Whether a workflow move's detail, or a hand-off, is a code host hook's (t10-collab's docs/code-host.md): GitHub made it, not a person. */
+export const byCodeHost = (detail: Record<string, unknown> | undefined) => detail?.source === "code_host";
+
+/** The name a code host move shows as its maker. */
+export const CODE_HOST_NAME = "GitHub";
+
+/** A code host move as a line reads: "GitHub: pull request merged", "GitHub: check failed, back to Build". */
+export function codeHostLabel(detail: Record<string, unknown>, stageName: (id: string) => string, t: (text: string, vars?: Record<string, string | number>) => string): string {
+	switch (detail.code_event) {
+		case "merged":
+			return t("GitHub: pull request merged");
+		case "checks_failed": {
+			const to = typeof detail.to_stage === "string" && detail.to_stage !== "" ? stageName(detail.to_stage) : "";
+			return to === "" ? t("GitHub: check failed, to the lead") : t("GitHub: check failed, back to {stage}", { stage: to });
+		}
+		case "closed":
+			return t("GitHub: pull request closed without merging, to the lead");
+		default:
+			return t("GitHub moved it");
+	}
+}
+
 /** What woke an agent teammate's run, from the kind of event t10-collab posted and who caused it. */
 export function runCause(kind: string, name: string, t: (text: string, vars?: Record<string, string | number>) => string): string {
 	switch (kind) {

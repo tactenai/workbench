@@ -175,3 +175,17 @@
 .stage-escalated { border: 1px solid var(--border); border-left: 3px solid var(--warn, #b45309); border-radius: 6px; padding: 0.5rem 0.7rem; font-size: 0.87rem; }
 .stage-escalated p { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; }
 .stage-escalated p + p { margin-top: 0.3rem; }
+
+/* The work group's code host (CodeHost.tsx): its hooks, their deliveries, and a new hook's URL and secret, shown once. */
+.code-host { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 1.25rem; }
+.code-host h2 { display: flex; align-items: center; gap: 0.4rem; }
+.code-host-added { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.code-host-added p { margin: 0; }
+.code-host-copy { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.code-host-copy code { overflow-wrap: anywhere; font-size: 0.82rem; }
+.code-host-hook { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.8rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.code-host-hook-head { display: flex; align-items: center; gap: 0.5rem; }
+.code-host-deliveries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; }
+.code-host-deliveries li { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
+.code-host-add { display: flex; gap: 0.5rem; align-items: center; max-width: 32rem; }
+.code-host-add input { flex: 1; }

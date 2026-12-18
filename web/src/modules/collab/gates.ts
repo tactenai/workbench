@@ -147,3 +147,23 @@ export function gateMessage(code: string, message: string, titles: Record<string
 			return message;
 	}
 }
+
+/** What the editor needs of a stage to check its code events. */
+export type CodeEventStage = { code_events: string[]; outputs: { required: boolean }[]; approvals: number; pass_if: Condition[]; next: Way[]; on_changes: string };
+
+/**
+ * The problems collab would answer `invalid_workflow` for in a stage's code events (t10-collab's docs/code-host.md): a merge
+ * passes with no output and no approver, so the stage owes no required output, approvals or pass conditions, and its ways are
+ * one or checked; a failed check sends the task back, so the stage has somewhere to send it.
+ */
+export function codeEventProblems(stage: CodeEventStage, t: Translate): string[] {
+	const found: string[] = [];
+	if (stage.code_events.includes("merged")) {
+		if (stage.outputs.some((each) => each.required)) found.push(t("A merge passes with no outputs, so this stage can't require any"));
+		if (stage.approvals > 0) found.push(t("A merge is one pass, so this stage can't need several approvals"));
+		if (stage.pass_if.length > 0) found.push(t("A merge passes with no outputs, so this stage can't pass only on its outputs' values"));
+		if (stage.next.length > 1 && !stage.next.some((way) => way.if !== undefined)) found.push(t("A merge can't choose a way: give the ways conditions, or keep one"));
+	}
+	if (stage.code_events.includes("checks_failed") && stage.on_changes === "") found.push(t("A failed check sends the task back, so choose where changes go back to"));
+	return found;
+}

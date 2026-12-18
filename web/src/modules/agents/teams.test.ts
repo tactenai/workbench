@@ -32,6 +32,16 @@ describe("work group templates", () => {
 		expect(workflowOf(templateOf("software"), "zh", holders, "usr_lead").stages[3]?.name).toBe("合并");
 	});
 
+	it("A new software team: Merge moves on a merged pull request, and Review and Test on a failing check", () => {
+		const workflow = workflowOf(templateOf("software"), "en", holders, "usr_lead");
+		const byName = Object.fromEntries(workflow.stages.map((stage) => [stage.name, stage.code_events]));
+		expect(byName).toEqual({ Build: undefined, Review: ["checks_failed"], Test: ["checks_failed"], Merge: ["merged"] });
+		expect(workflow.stages[3]?.guide).toContain("the merge passes this stage");
+		const approving = workflowOf(templateOf("software"), "en", holders, "usr_lead", true);
+		expect(approving.stages[3]).toMatchObject({ name: "Approve", code_events: ["merged"] });
+		expect(approving.stages[3]?.guide).toContain("the merge passes this stage");
+	});
+
 	it("Software delivery with a person approving: the lead approves last, people only and kept from Build", () => {
 		const workflow = workflowOf(templateOf("software"), "en", holders, "usr_lead", true);
 		expect(workflow.stages.map((stage) => stage.name)).toEqual(["Build", "Review", "Test", "Approve"]);
