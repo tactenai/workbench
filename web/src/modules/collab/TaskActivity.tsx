@@ -255,6 +255,7 @@ function handedTo(event: { kind: string; detail: Record<string, unknown> }, name
 	if (event.detail.reason === "agent_loop" && typeof meant === "string" && meant !== "") {
 		return ` · ${t("to {name} instead of {meant}, because agents passed it on too often", { name: name(to), meant: name(meant) })}`;
 	}
+	if (event.detail.reason === "coordinator") return ` · ${t("to {name}, escalated by the coordinator", { name: name(to) })}`;
 	if (event.detail.reason === "autonomy_spent") return ` · ${t("to {name}, because the coordinator's budget is spent", { name: name(to) })}`;
 	return ` · ${t("to {name}", { name: name(to) })}`;
 }

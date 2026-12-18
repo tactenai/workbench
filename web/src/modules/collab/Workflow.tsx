@@ -293,7 +293,7 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 				<div className="stage-escalated" role="status" data-testid="coordinator-escalated">
 					<p>
 						<AlertCircle size={14} aria-hidden="true" />
-						<strong>{t("Escalated: the coordinator's budget is spent")}</strong>
+						<strong>{escalated.by === "coordinator" ? t("Escalated by the coordinator") : t("Escalated: the coordinator's budget is spent")}</strong>
 						{escalated.to !== "" && <span className="quiet">{t("to {name}", { name: name(escalated.to) })}</span>}
 					</p>
 					{escalated.note !== "" && <p className="quiet">{escalated.note}</p>}

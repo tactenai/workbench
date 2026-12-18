@@ -2243,6 +2243,7 @@ export const ZH: Record<string, string> = {
 	"Coordinator: {used} of {autonomy} used": "协调员：已用 {used}/{autonomy}",
 	"Escalate to": "升级给",
 	"Escalated: the coordinator's budget is spent": "已升级：协调员的自主次数已用完",
+	"Escalated by the coordinator": "已由协调员升级",
 	"Leads the workflow; {person} gets a task when its budget is spent": "负责工作流；自主次数用完时任务交给{person}",
 	"The workflow, led by {coordinator} with {person} to escalate to, and new tasks starting at {stage}": "工作流：由{coordinator}负责、升级给{person}，新任务从{stage}开始",
 	"the person to escalate to": "升级对象",
@@ -2250,4 +2251,5 @@ export const ZH: Record<string, string> = {
 	"{agent} coordinates: it gets what needs the lead, and may resume, move and start tasks. Each time it does, or a task comes to it, uses one of the task's {n}. When they're used up, the task goes to {person}. Any person acting on the task gives them back.": "{agent}负责协调：需要负责人处理的任务会交给它，它可以让任务继续、移动或开始。它每这样做一次，或任务交到它这里一次，都会用掉该任务 {n} 次中的一次。用完后，任务交给{person}。任何人对任务有所操作，次数就会恢复。",
 	"{agent} doesn't take work from this work group: open it to the work group under Agent teammates": "{agent}不接收这个工作小组的工作：请在“智能体同事”里对该工作小组开放",
 	"to {name}, because the coordinator's budget is spent": "交给{name}，因为协调员的自主次数已用完",
+	"to {name}, escalated by the coordinator": "交给{name}，由协调员升级",
 };

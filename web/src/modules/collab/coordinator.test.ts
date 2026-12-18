@@ -32,7 +32,7 @@ describe("an agent lead", () => {
 describe("an escalated task", () => {
 	it("is one whose latest move spent the budget", () => {
 		const events = [moved({ reason: "autonomy_spent", to: "raj", note: "Agents acted on this task 5 times" }, "2026-12-18T11:00:00Z"), moved({ reason: "rounds", to: "acc_coord" })];
-		expect(escalation(events)).toEqual({ to: "raj", note: "Agents acted on this task 5 times", at: "2026-12-18T11:00:00Z" });
+		expect(escalation(events)).toEqual({ to: "raj", note: "Agents acted on this task 5 times", at: "2026-12-18T11:00:00Z", by: "budget" });
 	});
 	it("is the latest by time, in whatever order the events came", () => {
 		const events = [moved({ reason: "rounds", to: "acc_coord" }), moved({ reason: "autonomy_spent", to: "raj" }, "2026-12-18T11:00:00Z")];
@@ -41,5 +41,6 @@ describe("an escalated task", () => {
 	it("isn't once it moved on", () => {
 		expect(escalation([moved({ to_stage: "stg_build" }, "2026-12-18T12:00:00Z"), moved({ reason: "autonomy_spent", to: "raj" })])).toBeUndefined();
 		expect(escalation([])).toBeUndefined();
+		expect(escalation([moved({ reason: "coordinator", to: "raj", note: "The runner can't reach its model." })])).toMatchObject({ to: "raj", by: "coordinator" });
 	});
 });

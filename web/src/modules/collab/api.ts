@@ -159,7 +159,7 @@ export type Step = {
 	when?: string;
 	if?: Condition;
 	done?: boolean;
-	reason?: "rounds" | "holder_gone" | "separation_of_duties" | "too_few_approvers" | "autonomy_spent";
+	reason?: "rounds" | "holder_gone" | "separation_of_duties" | "too_few_approvers" | "autonomy_spent" | "coordinator";
 };
 /**
  * `ways` replaces `pass` at a stage that goes on to several: the holder passes `to` one of them, unless `checked`, when collab picks.

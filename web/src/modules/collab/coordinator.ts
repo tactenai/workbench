@@ -36,9 +36,10 @@ export const clampAutonomy = (value: number) => Math.min(MAX_AUTONOMY, Math.max(
  * spent. Latest by time, whatever order the events came in (moves at the same instant keep it, newest first as the task
  * page reads them); the note is collab's, written from its own rows.
  */
-export function escalation(events: ItemEvent[]): { to: string; note: string; at: string } | undefined {
+export function escalation(events: ItemEvent[]): { to: string; note: string; at: string; by: "budget" | "coordinator" } | undefined {
 	const moves = events.filter((event) => event.kind === "workflow.moved");
 	const last = moves.reduce<ItemEvent | undefined>((latest, event) => (latest === undefined || Date.parse(event.at) > Date.parse(latest.at) ? event : latest), undefined);
-	if (last === undefined || last.detail.reason !== "autonomy_spent") return undefined;
-	return { to: String(last.detail.to ?? ""), note: String(last.detail.note ?? ""), at: last.at };
+	const reason = last?.detail.reason;
+	if (last === undefined || (reason !== "autonomy_spent" && reason !== "coordinator")) return undefined;
+	return { to: String(last.detail.to ?? ""), note: String(last.detail.note ?? ""), at: last.at, by: reason === "coordinator" ? "coordinator" : "budget" };
 }
