@@ -32,7 +32,7 @@ type Stage = {
 type CodeHook = { id: string; work_group_id: string; provider: "github"; name: string; path: string; created_by: string; created_at: string; deliveries: { id: string; event: string; pull_url?: string; outcome: string; items: string[]; at: string }[] };
 type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; lead_kind?: "person" | "agent"; escalate_to?: string; autonomy?: number; auto_start: boolean; updated_by: string; updated_at: string };
 type List = { id: string; name: string; ref?: string; template?: string; archived_at?: string | null; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean; team_role?: string }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
-type Item = { id: string; title: string; work_group_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string }[] };
+type Item = { id: string; title: string; work_group_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string; added_by: string; created_at: string }[] };
 type Handoff = { id: string; item: string; from_stage?: string; to_stage?: string; result: string; round: number; by: string; to?: string; note: string; output: Record<string, unknown>; at: string; approvers?: string[]; source?: string };
 type Question = { id: string; item_id: string; asker: string; to: string; first_to: string; question: string; answer?: string; answered_by?: string; state: string; asked_at: string; answered_at?: string };
 type Teammate = { id: string; account: string; agent: string; title: string; state: string; bundle_major: number; created_by: string; created_at: string; updated_at: string; version: number };
@@ -544,7 +544,7 @@ function handle(route: Route, w: World) {
 						continue;
 					}
 					output[key] = { url: value };
-					if (!i.links.some((link) => link.url === value)) i.links.push({ id: id("lnk"), url: value as string, title: stage.outputs.properties[key]?.title ?? "", kind: "pull_request" });
+					if (!i.links.some((link) => link.url === value)) i.links.push({ id: id("lnk"), url: value as string, title: stage.outputs.properties[key]?.title ?? "", kind: "pull_request", added_by: me, created_at: now() });
 				}
 				const given = body?.output ?? {};
 				const failed = (stage.pass_if ?? []).filter((condition) => !condition.in.includes(given[condition.field.replace(/^output\./, "")]));
