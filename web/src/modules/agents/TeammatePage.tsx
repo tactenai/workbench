@@ -20,6 +20,7 @@ import { getAgentSettings } from "./api.ts";
 import {
 	connectedRunners,
 	createTeammate,
+	COORDINATOR_INSTRUCTIONS,
 	EXTERNAL_ROLES,
 	type ExternalRole,
 	type Firing,
@@ -87,7 +88,7 @@ export function TeammatesCard({ agent, title, external = false }: { agent: strin
 }
 
 function NewTeammateDialog({ agent, external, onClose }: { agent: string; external: boolean; onClose(): void }) {
-	const { t } = useI18n();
+	const { t, language } = useI18n();
 	const { tenant, path } = useWorkspace();
 	const navigate = useNavigate();
 	const client = useQueryClient();
@@ -146,22 +147,22 @@ function NewTeammateDialog({ agent, external, onClose }: { agent: string; extern
 				<span>{t("Instructions")}</span>
 				<textarea rows={6} value={instructions} maxLength={MAX_TEXT} placeholder={t("What work it takes, what it declines, and how it works on a task.")} onChange={(event) => setInstructions(event.target.value)} data-testid="teammate-instructions" />
 			</label>
-			{external && (
-				<div>
-					<p className="quiet">
-						{t("Start from a role:")}{" "}
-						{(Object.keys(EXTERNAL_ROLES) as ExternalRole[]).map((role, i) => (
-							<span key={role}>
-								{i > 0 && " · "}
-								<button type="button" className="link" onClick={() => setInstructions(EXTERNAL_ROLES[role])}>
-									{{ builder: t("Builder"), reviewer: t("Reviewer"), tester: t("Tester") }[role]}
-								</button>
-							</span>
-						))}
-					</p>
-					<p className="quiet">{t("Roles name the teammates they send work to, such as Reviewer. Change the names to your teammates'. With no instructions, it builds and sends the item back.")}</p>
-				</div>
-			)}
+			<div>
+				<p className="quiet">
+					{t("Start from a role:")}{" "}
+					{/* Roles that work in the code run beside it, on a runner; a coordinator works only on tasks, so any agent may be one. */}
+					{((external ? Object.keys(EXTERNAL_ROLES) : ["coordinator"]) as ExternalRole[]).map((role, i) => (
+						<span key={role}>
+							{i > 0 && " · "}
+							<button type="button" className="link" onClick={() => setInstructions(role === "coordinator" ? COORDINATOR_INSTRUCTIONS[language] : EXTERNAL_ROLES[role])} data-testid={`teammate-role-${role}`}>
+								{{ builder: t("Builder"), reviewer: t("Reviewer"), tester: t("Tester"), coordinator: t("Coordinator") }[role]}
+							</button>
+						</span>
+					))}
+				</p>
+				{external && <p className="quiet">{t("Roles name the teammates they send work to, such as Reviewer. Change the names to your teammates'. With no instructions, it builds and sends the item back.")}</p>}
+				<p className="quiet">{t("A coordinator leads a work group's workflow: make it the lead in the workflow's settings.")}</p>
+			</div>
 			{(shared.length > 0 || personal.length > 0) && (
 				<fieldset className="field" data-testid="teammate-connectors">
 					<legend>{t("Connectors")}</legend>

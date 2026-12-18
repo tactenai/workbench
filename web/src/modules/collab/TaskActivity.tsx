@@ -243,7 +243,8 @@ function stageMove(detail: Record<string, unknown>, item: Item): string {
 
 /**
  * Who a send, reassignment or workflow move went to, so a hand-off between teammates reads in the activity. A send that
- * would have passed the task between agents once too often went to the sender's manager instead, and says so.
+ * would have passed the task between agents once too often went to the sender's manager instead, and says so; a move
+ * that would have spent more than the coordinator's budget went to the person to escalate to, and says so too.
  */
 function handedTo(event: { kind: string; detail: Record<string, unknown> }, name: Name, t: T): string {
 	if (event.kind === "agent.resumed" && typeof event.detail.user_id === "string") return ` · ${name(event.detail.user_id)}`;
@@ -254,6 +255,7 @@ function handedTo(event: { kind: string; detail: Record<string, unknown> }, name
 	if (event.detail.reason === "agent_loop" && typeof meant === "string" && meant !== "") {
 		return ` · ${t("to {name} instead of {meant}, because agents passed it on too often", { name: name(to), meant: name(meant) })}`;
 	}
+	if (event.detail.reason === "autonomy_spent") return ` · ${t("to {name}, because the coordinator's budget is spent", { name: name(to) })}`;
 	return ` · ${t("to {name}", { name: name(to) })}`;
 }
 

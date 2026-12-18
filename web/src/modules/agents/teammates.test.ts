@@ -39,7 +39,12 @@ describe("intake events and instruction", () => {
 			expect(events).toContain("work.answered");
 		}
 		expect(EXTERNAL_INTAKE_EVENTS).not.toContain("work_group.item_added");
-		expect(INTAKE_EVENTS).toHaveLength(9);
+		expect(INTAKE_EVENTS).toHaveLength(10);
+	});
+
+	it("wake a coordinator when an agent's run stalls, and tell it how to keep work moving", () => {
+		expect(INTAKE_EVENTS).toContain("work.agent_stalled");
+		for (const want of ["- Coordinating:", "work_resume", "work_move", "work_start"]) expect(INTAKE_INSTRUCTION).toContain(want);
 	});
 
 	it("hear a person's Resume, for hosted and external teammates alike", () => {
@@ -56,10 +61,10 @@ describe("intake events and instruction", () => {
 
 describe("an intake made before questions", () => {
 	it("needs both updates, and none once made now", () => {
-		expect(intakeOutdated(automation(before, oldInstruction), false)).toEqual({ events: ["work.asked", "work.answered", "work.resumed"], instruction: true });
+		expect(intakeOutdated(automation(before, oldInstruction), false)).toEqual({ events: ["work.asked", "work.answered", "work.resumed", "work.agent_stalled"], instruction: true });
 		expect(needsUpdate(automation(INTAKE_EVENTS, INTAKE_INSTRUCTION), false)).toBe(false);
 		expect(needsUpdate(automation(EXTERNAL_INTAKE_EVENTS, INTAKE_INSTRUCTION), true)).toBe(false);
-		expect(intakeOutdated(automation([...before, "work.asked", "work.answered", "work.resumed"], oldInstruction), false)).toEqual({ events: [], instruction: true });
+		expect(intakeOutdated(automation([...before, "work.asked", "work.answered", "work.resumed", "work.agent_stalled"], oldInstruction), false)).toEqual({ events: [], instruction: true });
 	});
 
 	it("an intake from before Resume needs work.resumed and the instruction's resumed line", () => {
@@ -74,11 +79,11 @@ describe("an intake made before questions", () => {
 		await finishTeammate(teammate, { everyone: false, notify: "" });
 		const writes = calls.filter((c) => c.method !== "GET");
 		expect(writes).toEqual([
-			{ method: "PATCH", path: "/api/modules/automations/admin/automations/aut_1", body: { event_kinds: [...before, "work.asked", "work.answered", "work.resumed"], instruction: INTAKE_INSTRUCTION } },
+			{ method: "PATCH", path: "/api/modules/automations/admin/automations/aut_1", body: { event_kinds: [...before, "work.asked", "work.answered", "work.resumed", "work.agent_stalled"], instruction: INTAKE_INSTRUCTION } },
 		]);
 	});
 
-	it("finishing a new teammate posts the nine events and the instruction", async () => {
+	it("finishing a new teammate posts the ten events and the instruction", async () => {
 		const calls = serve(undefined);
 		await finishTeammate(teammate, { everyone: false, notify: "usr_a" });
 		const posted = calls.find((c) => c.method === "POST")?.body as { event_kinds: string[]; instruction: string; target: string };

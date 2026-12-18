@@ -170,3 +170,8 @@
 .due-field-row > input { flex: 1; min-width: 0; color: var(--text); font-size: 15px; font-weight: 400; }
 .due-field-row .quiet { font-size: 0.9rem; font-weight: 400; }
 .stage-approvals { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.87rem; }
+/* An agent-led workflow: the coordinator's budget for the task, and the notice once it went to a person. */
+.stage-coordinator { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.87rem; }
+.stage-escalated { border: 1px solid var(--border); border-left: 3px solid var(--warn, #b45309); border-radius: 6px; padding: 0.5rem 0.7rem; font-size: 0.87rem; }
+.stage-escalated p { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; }
+.stage-escalated p + p { margin-top: 0.3rem; }

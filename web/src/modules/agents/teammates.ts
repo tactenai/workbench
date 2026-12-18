@@ -110,9 +110,10 @@ export type Firing = {
 /**
  * The events that fire an intake automation, as t10-collab posts them. work.asked is a question to the teammate, and
  * work.answered the answer to one it asked, which wakes it in the item's conversation. work.resumed is a person's
- * Resume on an item it holds, after its run there ended without moving it.
+ * Resume on an item it holds, after its run there ended without moving it. work.agent_stalled reaches only a coordinator,
+ * the agent leading a work group's workflow: another agent's run on one of its items stalled.
  */
-export const INTAKE_EVENTS = ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "work_group.item_added", "work.asked", "work.answered", "work.resumed"];
+export const INTAKE_EVENTS = ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "work_group.item_added", "work.asked", "work.answered", "work.resumed", "work.agent_stalled"];
 /**
  * An external teammate's: each run is a coding agent's, in time and model cost, so it works on what's sent to it. It
  * isn't woken because someone accepted what it sent them, or because an item was added to a work group it's on, which
@@ -133,7 +134,8 @@ export const INTAKE_INSTRUCTION = [
 	"- When you need a colleague's answer to go on, ask with work_ask and stop: you're woken with the answer, which the brief then holds. A question to you is in the brief: answer it with work_answer.",
 	"- A comment: answer it with work_comment if it's for you.",
 	"- Resumed: a colleague asked you to carry on with an item you hold, where your last run stopped. Read work_brief and carry on from there.",
-	"End every run on your own work with one of these: work_advance, work_ask or work_send. A run that ends without one leaves the item with nobody working on it.",
+	"- Coordinating: when you lead a work group's workflow, you're woken when one of its items needs the lead: an agent's run on it stalled (work.agent_stalled), it came back too often or its stage has no holder (assigned to you off the workflow), or a question nobody answered. The brief's coordinator says why and how much of the item's budget is left. Resume the holder with work_resume, move the item to a stage or holder with work_move, or start it with work_start; answer a question with work_answer; or, when you can't tell what would help, send it to the person to escalate to with work_send and why.",
+	"End every run on your own work with one of these: work_advance, work_ask or work_send; as coordinator, with work_resume, work_move, work_start, work_answer or work_send. A run that ends without one leaves the item with nobody working on it.",
 	"If you can't finish, send the item to your manager with work_send and a note saying why.",
 ].join("\n");
 
@@ -143,8 +145,8 @@ export const INTAKE_INSTRUCTION = [
  */
 export function intakeOutdated(a: IntakeAutomation, external: boolean): { events: string[]; instruction: boolean } {
 	const want = external ? EXTERNAL_INTAKE_EVENTS : INTAKE_EVENTS;
-	const missing = ["work.asked", "work.answered", "work.resumed"].filter((kind) => want.includes(kind) && !a.event_kinds.includes(kind));
-	return { events: missing, instruction: !a.instruction.includes("work_brief") || !a.instruction.includes("- Resumed:") };
+	const missing = ["work.asked", "work.answered", "work.resumed", "work.agent_stalled"].filter((kind) => want.includes(kind) && !a.event_kinds.includes(kind));
+	return { events: missing, instruction: !a.instruction.includes("work_brief") || !a.instruction.includes("- Resumed:") || !a.instruction.includes("- Coordinating:") };
 }
 
 /** Whether intakeOutdated found anything to change. */
@@ -157,6 +159,31 @@ export const needsUpdate = (a: IntakeAutomation, external: boolean) => {
 export function updatedEvents(kinds: string[], add: string[]): string[] {
 	return [...new Set([...kinds, ...add])];
 }
+
+/**
+ * A coordinator's instructions: it leads a work group's workflow, gets what needs the lead, and keeps tasks moving with
+ * work_resume, work_move and work_start, within each task's budget, before a person is asked.
+ */
+export const COORDINATOR_INSTRUCTIONS = {
+	en: [
+		"You coordinate this team's workflow: you lead it, so a task comes to you when it needs the lead.",
+		"Start with work_brief: its coordinator part says why the task needs you (it came back too often, its stage has no holder left, or an agent's run on it stalled) and how much of the task's budget is left.",
+		"An agent's run that failed or stopped for a passing reason, such as no runner or a time limit: resume it with work_resume.",
+		"A task that keeps coming back: read the hand-offs and comments, then move it with work_move to the stage that should fix it, or to another holder of that stage, with a note saying what to do differently.",
+		"A question that reached you: answer it with work_answer if the brief and the charter say enough.",
+		"When you can't tell what would help, or the budget is nearly spent, send the task to the person to escalate to with work_send and a note saying what you found.",
+		"End every run with work_resume, work_move, work_start, work_answer or work_send.",
+	].join("\n"),
+	zh: [
+		"你负责协调这个团队的工作流：你是它的负责人，任务需要负责人时会交给你。",
+		"先调用 work_brief：其中的协调员部分说明任务为什么需要你（退回次数过多、阶段已没有负责人，或某个智能体的运行停滞了），以及任务的自主次数还剩多少。",
+		"智能体的运行因临时原因失败或停止，比如没有运行器或超时：用 work_resume 让它继续。",
+		"反复被退回的任务：先看交接记录和评论，再用 work_move 把它移到应该修复的阶段，或交给该阶段的另一位负责人，并在备注里说明这次要怎么做。",
+		"交到你这里的问题：如果简报和章程足以回答，就用 work_answer 回答。",
+		"判断不了怎样才有帮助，或自主次数快用完时，用 work_send 把任务交给升级对象，并在备注里写明你的发现。",
+		"每次运行都以 work_resume、work_move、work_start、work_answer 或 work_send 结束。",
+	].join("\n"),
+} as const;
 
 /**
  * Starting instructions for an external teammate's role. Its runner says how to work in a worktree; the role says what
@@ -182,6 +209,7 @@ export const EXTERNAL_ROLES = {
 		"Comment on the item what you ran and what passed or failed.",
 		"If something fails that the code must fix, send it back with what failed: changes on a workflow, or else send the item to Builder. If it all passes, pass your stage, or else send it to the person who leads the work.",
 	].join("\n"),
+	coordinator: COORDINATOR_INSTRUCTIONS.en,
 } as const;
 
 export type ExternalRole = keyof typeof EXTERNAL_ROLES;

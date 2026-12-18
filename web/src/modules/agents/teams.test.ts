@@ -53,7 +53,7 @@ describe("work group templates", () => {
 
 describe("a half-made work group", () => {
 	const member = (user_id: string, team_role?: string) => ({ user_id, role: "member" as const, source: "manual" as const, ...(team_role === undefined ? {} : { team_role }) });
-	const members = [member("usr_lead"), member("acc_b", "builder"), member("acc_r", "reviewer"), member("acc_t", "tester")];
+	const members = [member("usr_lead"), member("acc_b", "builder"), member("acc_r", "reviewer"), member("acc_t", "tester"), member("acc_c", "coordinator")];
 
 	it("lacks only what collab's labels say it hasn't", () => {
 		const missing = missingParts({ id: "lst_1", name: "Payments", template: "software", members }, "en");
@@ -106,5 +106,30 @@ describe("teammates beside the code", () => {
 		expect(script).toContain('[ -d payments-builder ] || git clone "$REPO" payments-builder');
 		expect(script).toContain("T10_RUNNER_KEY=k2 t10-runner -repo payments-test-lead &");
 		expect(script.endsWith("wait")).toBe(true);
+	});
+});
+
+describe("a team with a coordinator", () => {
+	it("has it lead the workflow, with the person who made the team to escalate to", () => {
+		const software = templateOf("software");
+		const holders = { builder: "acc_b", reviewer: "acc_r", tester: "acc_t", coordinator: "acc_c" };
+		expect(workflowOf(software, "en", holders, "usr_lead")).toMatchObject({ lead: "acc_c", escalate_to: "usr_lead", autonomy: 5 });
+		// The coordinator holds no stage, and a person approval stays with the person.
+		const approving = workflowOf(software, "en", holders, "usr_lead", true);
+		expect(approving.stages.flatMap((stage) => stage.holders)).not.toContain("acc_c");
+		expect(approving.stages.at(-1)?.holders).toEqual(["usr_lead"]);
+	});
+
+	it("without one, a person leads as before", () => {
+		const wf = workflowOf(templateOf("software"), "en", { builder: "acc_b", reviewer: "acc_r", tester: "acc_t" }, "usr_lead");
+		expect(wf.lead).toBe("usr_lead");
+		expect(wf).not.toHaveProperty("escalate_to");
+	});
+
+	it("isn't missing from a team a person already leads", () => {
+		const members = [{ user_id: "acc_b", role: "member" as const, source: "manual" as const, team_role: "builder" }, { user_id: "acc_r", role: "member" as const, source: "manual" as const, team_role: "reviewer" }, { user_id: "acc_t", role: "member" as const, source: "manual" as const, team_role: "tester" }];
+		const led = { id: "lst_1", name: "Payments", template: "software" as const, members, workflow: { lead: "usr_lead", lead_kind: "person" } as never };
+		expect(missingParts(led, "en").roles).toEqual([]);
+		expect(missingParts({ ...led, workflow: undefined }, "en").roles.map((role) => role.key)).toEqual(["coordinator"]);
 	});
 });

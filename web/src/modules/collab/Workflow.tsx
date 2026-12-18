@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Check, ChevronDown, CircleDot, Crown, FastForward, Hand, Route, ShieldCheck, Undo2 } from "lucide-react";
+import { AlertCircle, Bot, Check, ChevronDown, CircleDot, Crown, FastForward, Hand, Route, ShieldCheck, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
@@ -7,6 +7,7 @@ import { Avatar, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { ApiError } from "../../lib/api.ts";
 import { advanceItem, eventsPage, gateRefusal, getWorkGroup, type Item, listHandoffs, outputProblems, putAtStage, setHolding, type Stage, type WorkGroup, type Workflow } from "./api.ts";
+import { coordinated, DEFAULT_AUTONOMY, escalation } from "./coordinator.ts";
 import { conditionText, gateMessage } from "./gates.ts";
 import { formOutput } from "./outputs.ts";
 import { usePeople } from "./usePeople.ts";
@@ -42,6 +43,16 @@ export function WorkGroupWorkflow({ list, isOwner, onSaved, counts }: { list: Wo
 							<Crown size={13} aria-hidden="true" />
 							{t("A task that goes back more than {n} times goes to {lead}.", { n: workflow.rounds, lead: name(workflow.lead) })}
 						</li>
+						{coordinated(workflow) && (
+							<li data-testid="flow-coordinator">
+								<Bot size={13} aria-hidden="true" />
+								{t("{agent} coordinates, up to {n} times a task; then the task goes to {person}.", {
+									agent: name(workflow.lead),
+									n: workflow.autonomy ?? DEFAULT_AUTONOMY,
+									person: name(workflow.escalate_to ?? ""),
+								})}
+							</li>
+						)}
 					</ul>
 				)}
 				<span className="spacer" />
@@ -257,6 +268,7 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 	const approvals = place.approvals;
 	const approved = approvals?.given.includes(me.user_id) === true;
 	const passLabel = (to: string, finish: boolean) => (approvals !== undefined ? t("Approve") : finish ? t("Finish: mark done") : t("Pass to {stage}", { stage: to }));
+	const escalated = escalation(events.data ?? []);
 	// A finished task's history says how it went; the bar is for work in progress.
 	if (closed) return null;
 	const flowStages = stage === null ? flowOf(workflow.stages) : taskHolders(flowOf(workflow.stages), stage.id, item.owners, stageActors(events.data ?? []));
@@ -269,6 +281,23 @@ export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item:
 					<strong>{t("{given} of {needed} approved", { given: approvals.given.length, needed: approvals.needed })}</strong>
 					{approvals.given.length > 0 && <span className="quiet">{approvals.given.map(name).join(", ")}</span>}
 				</p>
+			)}
+			{coordinated(workflow) && (
+				<p className="stage-coordinator" role="status" data-testid="coordinator-budget">
+					<Bot size={14} aria-hidden="true" />
+					<strong>{t("Coordinator: {used} of {autonomy} used", { used: place.autonomy_used ?? 0, autonomy: workflow.autonomy ?? DEFAULT_AUTONOMY })}</strong>
+					<span className="quiet">{name(workflow.lead)}</span>
+				</p>
+			)}
+			{escalated !== undefined && (
+				<div className="stage-escalated" role="status" data-testid="coordinator-escalated">
+					<p>
+						<AlertCircle size={14} aria-hidden="true" />
+						<strong>{t("Escalated: the coordinator's budget is spent")}</strong>
+						{escalated.to !== "" && <span className="quiet">{t("to {name}", { name: name(escalated.to) })}</span>}
+					</p>
+					{escalated.note !== "" && <p className="quiet">{escalated.note}</p>}
+				</div>
 			)}
 			<FlowDiagram
 				compact
