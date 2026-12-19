@@ -25,6 +25,8 @@ async function mock(page: Page, calls: Calls) {
 		keep_tools: [],
 		teammate_keep_tools: ["collab:work_accept"],
 	});
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route: Route) => {
 		const { pathname } = new URL(route.request().url());
 		const method = route.request().method();
@@ -178,6 +180,8 @@ test("trying a teammate runs as itself and says it's simulated", async ({ page }
 });
 
 test("a test chat on a harness that doesn't simulate says it has real effects", async ({ page }) => {
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route: Route) => {
 		const { pathname } = new URL(route.request().url());
 		const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -240,6 +244,8 @@ test("a new teammate starts with its agent's shared connectors it's given, and i
 		live: { url: `https://${name}.test`, auth: { kind }, tools: ["any"], agents: ["ti"], tool_defs: [] },
 	});
 	// Routes added later win: the connectors, the people to pick a manager from, and what creating writes.
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route: Route) => {
 		const { pathname } = new URL(route.request().url());
 		const method = route.request().method();
@@ -278,6 +284,8 @@ test("a new external teammate starts with every tool on, since its agent keeps n
 	const calls: Calls = { drafts: [], publishes: [], tests: [], patches: [] };
 	await mock(page, calls);
 	const made: { teammate?: { content: { tools?: unknown } } } = {};
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route: Route) => {
 		const { pathname } = new URL(route.request().url());
 		const method = route.request().method();

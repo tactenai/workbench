@@ -22,6 +22,8 @@ async function open(page: Page, path: string, seen: Seen = { methods: [], publis
 		};
 	}, [{ type: "snapshot", busy: false, inbox: [], tasks: [], flow: trace }, { type: "flow.updated", trace }].map((params) => `data: ${JSON.stringify({ params })}\n\n`).join(""));
 	const session = { sessionId: "assistant.r0.1", profile: "chat", createdAt: now, lastActiveAt: now, busy: false, capabilities: ["steer"], metadata: { title: "Weather" }, flow: trace };
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route) => {
 		const request = route.request();
 		const { pathname } = new URL(request.url());

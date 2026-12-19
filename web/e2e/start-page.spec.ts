@@ -5,6 +5,8 @@ import { expect, test, type Page } from "@playwright/test";
 type Tenant = { start_app: string; default_app: string; start_apps: { id: string; label: string; label_zh: string }[] };
 
 async function open(page: Page, tenant: Tenant, sent: unknown[]) {
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", async (route) => {
 		const request = route.request();
 		const { pathname } = new URL(request.url());

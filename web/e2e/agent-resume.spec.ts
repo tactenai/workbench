@@ -48,8 +48,7 @@ test("a stopped run shows on the board and Home without run reads, and Resume wa
 	await expect.poll(() => w.writes.find((write) => write.path.endsWith(`/work-items/${item.id}/resume`))?.body).toEqual({ agent: "acc_build" });
 	expect(w.writes.some((write) => write.path.endsWith("/comments"))).toBe(false);
 	await expect(page.getByText("stopped Builder's run")).toHaveCount(0);
-	await page.getByText("History").click();
-	await expect(page.locator(".history")).toContainText("Resumed an agent teammate · Builder");
+	await expect(page.getByTestId("activity")).toContainText("Resumed an agent teammate · Builder");
 });
 
 test("a failed or skipped run says why, and Resume is offered only when it can work", async ({ page }) => {

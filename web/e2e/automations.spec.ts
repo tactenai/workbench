@@ -7,6 +7,8 @@ test("create on demand, edit custom timing, and recover from validation errors",
 	let firings: Record<string, unknown>[] = [];
 	let rejectSave = false;
 	let lastPatch: Record<string, unknown> | undefined;
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route) => {
 		const { pathname } = new URL(route.request().url());
 		const method = route.request().method();

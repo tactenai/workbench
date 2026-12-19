@@ -10,6 +10,8 @@ test("an external teammate's conversations can be kept in t10", async ({ page })
 		id: "au_1", name: "Code desk intake", agent: "coder", instruction: "Do the work.", state: "active", trigger: "event",
 		event_kinds: ["work.assigned"], principal: "acc_code", notify_user: "usr_a", runs_per_day: 24, target: "external", archive,
 	});
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route) => {
 		const { pathname } = new URL(route.request().url());
 		const method = route.request().method();

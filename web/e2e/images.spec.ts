@@ -18,6 +18,8 @@ async function open(page: Page, capabilities: string[], asked: string[] = []) {
 		};
 	}, `data: ${JSON.stringify({ params: { type: "snapshot", busy: false, inbox: [], tasks: [] } })}\n\n`);
 	const session = { sessionId: "assistant.r0.1", profile: "chat", createdAt: now, lastActiveAt: now, busy: false, capabilities, metadata: { title: "Meter" } };
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route) => {
 		const { pathname } = new URL(route.request().url());
 		const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
