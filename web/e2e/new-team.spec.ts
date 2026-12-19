@@ -35,7 +35,10 @@ test("a tenant admin makes a Software delivery work group", async ({ page }) => 
 	await runners.getByLabel("Repository").fill("git@github.com:acme/payments.git");
 	await runners.getByRole("button", { name: "Make runner keys" }).click();
 	const script = runners.getByLabel("Script that starts the runners");
+	// The keys are made by then; read them only once the script shows them.
+	await expect(script).toContainText("T10_RUNNER_KEY=t10rk_");
 	const external = w.automations.filter((a) => a.target === "external");
+	expect(external.every((a) => w.runnerKeys[a.id] !== undefined)).toBe(true);
 	for (const a of external) await expect(script).toContainText(`T10_RUNNER_KEY=${w.runnerKeys[a.id]} t10-runner -repo payments-${a.name.split(" ")[0]?.toLowerCase()}`);
 	await expect(script).toContainText('git clone "$REPO" payments-builder');
 	for (const a of external) w.runners[a.id] = 1;

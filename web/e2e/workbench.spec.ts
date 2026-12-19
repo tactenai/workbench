@@ -6,6 +6,8 @@ import { type Browser, type BrowserContext, expect, type Page, test } from "@pla
 const PORT = process.env.E2E_PORT ?? "8083";
 const BASE = `http://127.0.0.1:${PORT}`;
 const PASSWORD = "t10-sample-password";
+// auth-server in scripts/e2e-stack.sh.
+const AUTH = "http://localhost:18081";
 const AGENT_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "../../scripts/e2e-agent.sh");
 
 type Cookies = Awaited<ReturnType<BrowserContext["cookies"]>>;
@@ -412,8 +414,8 @@ test.describe("M4: people's work", () => {
 		// Nothing left to save: the bar shows no Save.
 		await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
 		await page.getByLabel("Add a comment").fill("<b>plain</b> text");
-		await page.locator("section").filter({ hasText: "Comments" }).getByRole("button", { name: "Send" }).click();
-		await expect(page.locator(".comments")).toContainText("<b>plain</b> text");
+		await page.getByRole("region", { name: "Activity" }).getByRole("button", { name: "Send" }).click();
+		await expect(page.getByTestId("activity").locator('[data-kind="comment"]')).toContainText("<b>plain</b> text");
 		await page.getByRole("button", { name: "Work on this with my agent" }).click();
 		await expect(page.locator(".preview")).toContainText("<\\/module_record>");
 		await page.getByRole("dialog").getByRole("button", { name: "Start" }).click();
@@ -528,11 +530,23 @@ test.describe("Chinese", () => {
 
 	async function inChinese(page: Page): Promise<void> {
 		await signIn(page, "sample-member");
-		await openAccount(page);
-		await page.getByRole("radio", { name: "简体中文" }).click();
-		await page.keyboard.press("Escape");
+		await chooseLanguage(page, "zh-Hans");
+		await page.goto("/");
 		await expect(page.getByRole("link", { name: /^任务\s*\d*$/ })).toBeVisible();
 	}
+
+	/** The language is chosen on the account page, in whichever language it's in, and Workbench reads it on load. */
+	async function chooseLanguage(page: Page, lang: string): Promise<void> {
+		await page.goto(`${AUTH}/v1/account`);
+		const button = page.locator(`button[name="lang"][value="${lang}"]`);
+		await button.click();
+		await expect(page.locator(`button[name="lang"][value="${lang}"]`)).toHaveAttribute("aria-pressed", "true");
+	}
+
+	// It's sample-member's own setting: put it back for the tests after these.
+	test.afterEach(async ({ page }) => {
+		await chooseLanguage(page, "en");
+	});
 
 	async function expectNoEnglish(page: Page): Promise<void> {
 		const text = await page.locator("#root").innerText();
@@ -563,17 +577,17 @@ test.describe("Chinese", () => {
 		await page.getByLabel("添加任务").press("Enter");
 		await page.getByRole("link", { name: title }).click();
 		await expect(page.getByLabel("状态")).toBeVisible();
+		await page.getByRole("button", { name: "设置日期" }).click();
 		await page.getByLabel("截止日期").fill("2031-03-09");
 		await page.getByRole("button", { name: "保存" }).click();
-		await expect(page.getByRole("button", { name: "保存" })).toBeDisabled();
-		await page.getByText("历史记录").click();
-		await expect(page.locator(".history")).toContainText("创建了任务");
+		await expect(page.getByRole("button", { name: "保存" })).toHaveCount(0);
+		await expect(page.getByTestId("activity")).toContainText("创建了任务");
 		await expectNoEnglish(page);
 		await page.getByRole("link", { name: "任务", exact: true }).first().click();
 		await expect(page.locator(".due").first()).toContainText("年");
 		await expectNoEnglish(page);
-		await page.getByRole("link", { name: "共享列表" }).first().click();
-		await expect(page.getByRole("heading", { name: "共享列表" })).toBeVisible();
+		await page.getByRole("link", { name: "工作小组" }).first().click();
+		await expect(page.getByRole("heading", { name: "工作小组" })).toBeVisible();
 		await expectNoEnglish(page);
 		await page.goto("/t/ten_sample-acme/settings");
 		await expect(page.getByRole("heading", { name: "工作台设置" })).toBeVisible();
@@ -591,14 +605,15 @@ test.describe("due dates stay on the day that was picked", () => {
 			await page.getByLabel("Add a task").fill(title);
 			await page.getByLabel("Add a task").press("Enter");
 			await page.getByRole("link", { name: title }).click();
+			await page.getByRole("button", { name: "Set a date" }).click();
 			await page.getByLabel("Due").fill("2031-03-09");
 			// Reloading before the answer would cancel the save.
 			const saved = page.waitForResponse((response) => response.request().method() === "PATCH" && response.ok());
 			await page.getByRole("button", { name: "Save" }).click();
 			await saved;
-			await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+			await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
 			await page.reload();
-			await expect(page.getByLabel("Due")).toHaveValue("2031-03-09");
+			await expect(page.getByLabel("Due", { exact: true })).toHaveValue("2031-03-09");
 			await page.getByRole("link", { name: "Tasks", exact: true }).first().click();
 			await expect(page.locator(".row").filter({ hasText: title }).locator(".due")).toHaveText("Mar 9, 2031");
 		});

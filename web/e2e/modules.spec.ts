@@ -11,6 +11,8 @@ const ALL = ["collab", "automations", "knowledge", FACILITIES, "agents"];
 
 async function open(page: Page, state: State, path = "/t/ten_a/") {
 	await page.clock.install();
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route) => {
 		const { pathname } = new URL(route.request().url());
 		const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -138,6 +140,7 @@ test.describe("deployed but down", () => {
 	test("a page already open stays open, with what was typed", async ({ page }) => {
 		const state: State = { asked: [] };
 		await open(page, state, "/t/ten_a/automations");
+		await page.getByRole("button", { name: "New automation", exact: true }).click();
 		const box = page.getByLabel("Name").first();
 		await box.fill("Morning brief");
 		state.unavailable = ["automations"];

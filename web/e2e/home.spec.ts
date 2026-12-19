@@ -20,10 +20,13 @@ type Mocks = {
 };
 
 async function open(page: Page, { sessions = [], approvals = [], automations = [], waiting = [], role = "member", modules = ["collab", "agents", "automations"], members = 1, catalog = [], roles = 0, documents = 0, project = false, asked }: Mocks, language?: string) {
-	if (language !== undefined) await page.addInitScript((value) => localStorage.setItem("wb:language", value), language);
+	// The page checks its sign-in on use; this one has none, so the check says it still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
 	await page.route("**/api/**", (route) => {
 		const { pathname, searchParams } = new URL(route.request().url());
 		const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+		// The person's language, as the account page keeps it.
+		if (pathname === "/api/preferences") return json({ language: language === "zh" ? "zh-Hans" : (language ?? "en"), languages: ["en", "zh-Hans"] });
 		if (pathname === "/api/me") return json({ user_id: "usr_a", display_name: "Wei", sign_in_name: "wei", active_tenant: "ten_a", tenants: [{ id: "ten_a", name: "Acme", role }] });
 		if (pathname === "/api/config") {
 			return json({ agents: ["assistant"], profiles: ["chat"], voice: false, account_url: "http://auth.test/v1/account", unavailable_modules: [], modules: modules.map((id) => ({ id, api_version: 1, features: [] })) });
