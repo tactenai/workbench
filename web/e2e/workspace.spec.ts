@@ -15,6 +15,12 @@ type World = {
 	/** Uploads t10-sandbox took, by query, and agent calls with their parameters. */
 	uploads?: string[];
 	calls?: { method: string; params: Record<string, unknown> }[];
+	/** The live view's answers, one per request, in order, and the requests' paths and queries. */
+	live?: string[];
+	watched?: string[];
+	/** Whether the test chat's turn still runs. */
+	busy?: boolean;
+	language?: string;
 };
 
 const at = new Date(Date.now() - 60_000).toISOString();
@@ -43,6 +49,11 @@ async function open(page: Page, path: string, world: World) {
 		const { pathname } = new URL(request.url());
 		const method = request.method();
 		const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+		if (pathname.endsWith("/browser/live")) {
+			const url = new URL(request.url());
+			world.watched?.push(url.pathname + url.search);
+			return route.fulfill({ status: 200, contentType: "text/event-stream", body: world.live?.shift() ?? sse("end", { reason: "not_open" }) });
+		}
 		if (pathname === "/api/modules/sandbox/me/workspaces/ti.r0.1/uploads") {
 			world.uploads?.push(new URL(request.url()).search);
 			return json({ id: "upl_1", name: "sample.csv", path: "uploads/sample.csv", size: 8, mimeType: "text/csv", staged: true }, 201);
@@ -55,7 +66,7 @@ async function open(page: Page, path: string, world: World) {
 				modules: [{ id: "sandbox", api_version: 1, features: [] }, { id: "agents", api_version: 1, features: [] }],
 			});
 		}
-		if (pathname === "/api/preferences") return json({ language: "en", languages: ["en", "zh-Hans"] });
+		if (pathname === "/api/preferences") return json({ language: world.language ?? "en", languages: ["en", "zh-Hans"] });
 		if (pathname === "/api/auto-apply") return json({ modules: [] });
 		if (pathname === "/api/modules/sandbox/me/workspaces/ti.r0.1/files") {
 			world.listed++;
@@ -86,7 +97,7 @@ async function open(page: Page, path: string, world: World) {
 		if (pathname.startsWith("/api/modules/") || pathname.startsWith("/api/org/")) return json({ items: [], people: [], units: [], agents: [], tools: [], skills: [], versions: [], teammates: [], connectors: [] });
 		if (method === "GET") return route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${JSON.stringify({ params: { type: "snapshot", busy: false, inbox: [], tasks: [] } })}\n\n` });
 		const agentMethod = request.headers()["agent-method"] ?? "";
-		const session = { sessionId: "ti.r0.1", profile: "chat", createdAt: Date.now(), lastActiveAt: Date.now(), busy: false, capabilities: world.capabilities ?? ["steer"], metadata: world.metadata ?? { title: "Numbers" } };
+		const session = { sessionId: "ti.r0.1", profile: "chat", createdAt: Date.now(), lastActiveAt: Date.now(), busy: world.busy ?? false, capabilities: world.capabilities ?? ["steer"], metadata: world.metadata ?? { title: "Numbers" } };
 		world.calls?.push({ method: agentMethod, params: (body?.params ?? {}) as Record<string, unknown> });
 		const result =
 			agentMethod === "agents.list" ? { agents: [{ name: "ti", title: "Ti Assistant" }] }
@@ -99,7 +110,20 @@ async function open(page: Page, path: string, world: World) {
 	await page.goto(path);
 }
 
-const push = (page: Page, event: Record<string, unknown>) => page.evaluate((e) => (window as unknown as { push: (event: unknown) => void }).push(e), event);
+const sse = (event: string, data: Record<string, unknown>) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+// A JPEG of one white pixel.
+const JPEG =
+	"/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=";
+const browsing = (title = "Quotes to Scrape", url = "https://quotes.toscrape.com/js/") =>
+	sse("page", { type: "page", url, title, tabs: 1 }) +
+	sse("frame", { type: "frame", jpeg: JPEG, width: 1280, height: 800 }) +
+	sse("step", { type: "step", tool: "navigate", state: "start", target: url });
+
+const push = async (page: Page, event: Record<string, unknown>) => {
+	await page.waitForFunction(() => typeof (window as unknown as { push?: unknown }).push === "function");
+	return pushNow(page, event);
+};
+const pushNow = (page: Page, event: Record<string, unknown>) => page.evaluate((e) => (window as unknown as { push: (event: unknown) => void }).push(e), event);
 
 test.describe("A conversation's Files", () => {
 	test("a file the agent writes appears without a reload, and downloads as a file", async ({ page }) => {
@@ -273,5 +297,88 @@ test.describe("A draft's test chat", () => {
 		await page.getByTestId("skill-test-input").fill("hi");
 		await page.getByTestId("skill-test-send").click();
 		await expect.poll(() => world.calls?.find((c) => c.method === "session.prompt")?.params.input).toBe("hi");
+	});
+});
+
+test.describe("A conversation's browser, live", () => {
+	test("opens by itself when Ti starts browsing, and shows the page, its address and the step", async ({ page }) => {
+		const world: World = { files: [], listed: 0, sent: [], live: [browsing()], watched: [] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await expect(page.getByTestId("workspace-files")).toBeVisible();
+		await expect(page.getByTestId("workspace-browser")).toHaveCount(0);
+		await push(page, { type: "tool.started", callId: "c1", name: "workspace:browser_navigate", turnId: "t1" });
+		const panel = page.getByTestId("browser-panel");
+		await expect(panel).toBeVisible();
+		await expect(panel.getByTestId("browser-address")).toHaveText("https://quotes.toscrape.com/js/");
+		await expect(panel.getByTestId("browser-frame")).toBeVisible();
+		await expect(panel.getByTestId("browser-step")).toContainText("Opening https://quotes.toscrape.com/js/");
+		expect(world.watched?.[0]).toBe("/api/modules/sandbox/me/workspaces/ti.r0.1/browser/live");
+
+		// Only a picture: it takes no clicks, and nothing is sent to the page.
+		const frame = panel.getByTestId("browser-frame");
+		expect(await frame.evaluate((img) => getComputedStyle(img).pointerEvents)).toBe("none");
+		const before = world.sent.length + (world.watched?.length ?? 0);
+		await panel.click({ position: { x: 200, y: 200 } });
+		expect(world.sent.length + (world.watched?.length ?? 0)).toBe(before);
+	});
+
+	test("stays closed once the person closes it, and shows the browser is busy", async ({ page }) => {
+		const world: World = { files: [], listed: 0, sent: [], live: [browsing()], watched: [] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await push(page, { type: "tool.started", callId: "c1", name: "workspace:browser_navigate", turnId: "t1" });
+		const panel = page.getByTestId("browser-panel");
+		await expect(panel).toBeVisible();
+		await panel.getByRole("button", { name: "Close" }).click();
+		await expect(panel).toHaveCount(0);
+		await push(page, { type: "tool.finished", callId: "c1", isError: false, turnId: "t1" });
+		await push(page, { type: "tool.started", callId: "c2", name: "workspace:browser_click", turnId: "t1" });
+		await expect(page.getByTestId("browser-active")).toBeVisible();
+		await page.waitForTimeout(500);
+		await expect(panel).toHaveCount(0);
+		// Opening it again connects.
+		await page.getByTestId("workspace-browser").click();
+		await expect(panel).toBeVisible();
+	});
+
+	test("keeps the last picture, marked Closed, when the browser closes; after ten minutes it connects again", async ({ page }) => {
+		const world: World = {
+			files: [], listed: 0, sent: [], watched: [],
+			live: [browsing() + sse("end", { reason: "time" }), browsing("Page 2") + sse("end", { reason: "closed" })],
+		};
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await push(page, { type: "tool.started", callId: "c1", name: "workspace:browser_navigate", turnId: "t1" });
+		const panel = page.getByTestId("browser-panel");
+		await expect(panel.getByTestId("browser-status")).toHaveText("Closed");
+		expect(world.watched).toHaveLength(2);
+		await expect(panel.getByTestId("browser-frame")).toHaveAttribute("alt", "Page 2");
+		await expect(panel.locator(".browser-closed")).toHaveText("Closed");
+	});
+
+	test("says the browser isn't open, and looks again while a browser call runs", async ({ page }) => {
+		const world: World = { files: [], listed: 0, sent: [], watched: [], live: [sse("end", { reason: "not_open" }), browsing()] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await push(page, { type: "tool.started", callId: "c1", name: "workspace:browser_navigate", turnId: "t1" });
+		const panel = page.getByTestId("browser-panel");
+		await expect(panel.getByTestId("browser-frame")).toBeVisible({ timeout: 5000 });
+		expect(world.watched?.length).toBeGreaterThanOrEqual(2);
+	});
+
+	test("in Chinese", async ({ page }) => {
+		const world: World = { files: [], listed: 0, sent: [], language: "zh-Hans", live: [browsing() + sse("step", { type: "step", tool: "click", state: "refused", target: "Send" })], watched: [] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await push(page, { type: "tool.started", callId: "c1", name: "workspace:browser_click", turnId: "t1" });
+		const panel = page.getByTestId("browser-panel");
+		await expect(panel.getByTestId("browser-step")).toHaveText(/正在点击“Send”.*已拒绝/);
+	});
+
+	test("a test chat shows its simulated workspace's browser while its turn runs", async ({ page }) => {
+		const world: World = { listed: 0, sent: [], calls: [], metadata: { title: "Test", configDraft: true, simulate: true }, ceiling: "public", busy: true, live: [browsing()], watched: [] };
+		await open(page, "/t/ten_a/agents/ti", world);
+		await page.getByRole("button", { name: /^Test/ }).first().click();
+		await page.getByTestId("skill-test-input").fill("open the quotes page");
+		await page.getByTestId("skill-test-send").click();
+		const panel = page.getByTestId("skill-test").getByTestId("browser-panel");
+		await expect(panel.getByTestId("browser-frame")).toBeVisible({ timeout: 8000 });
+		expect(world.watched?.[0]).toBe("/api/modules/sandbox/me/workspaces/ti.r0.1/browser/live?simulated=true");
 	});
 });

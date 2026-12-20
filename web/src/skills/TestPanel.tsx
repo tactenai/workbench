@@ -1,5 +1,5 @@
 import { FlaskConical, Loader2, Paperclip, RotateCcw, Send, ShieldCheck, TriangleAlert, Wrench, X } from "lucide-react";
-import { Component, type ReactNode, useEffect, useRef, useState } from "react";
+import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AttachedFiles, type ComposerUploads, promptOf, useAttachments } from "../conversation/attachments.tsx";
 import { Markdown } from "../conversation/Markdown.tsx";
 import { MessageFiles } from "../conversation/MessageFiles.tsx";
@@ -55,9 +55,15 @@ export function TestPanel({
 	const [error, setError] = useState<string>();
 	const opened = useRef<string>();
 	const picker = useRef<HTMLInputElement>(null);
-	const uploader = useModules().find((m) => m.uploads !== undefined)?.uploads;
+	const modules = useModules();
+	const uploader = modules.find((m) => m.uploads !== undefined)?.uploads;
 	const canAttach = uploader !== undefined && start === undefined;
 	const files = useAttachments(setError);
+	// What modules show beside the log, such as the agent's browser live, from the finished tool calls.
+	const tools = useMemo(
+		() => messages.flatMap((message) => (message.role === "tool" ? [{ callId: message.callId, name: message.name, state: message.isError ? ("failed" as const) : ("done" as const) }] : [])),
+		[messages],
+	);
 	/** The test conversation, made by the first file or message, after unsaved edits are saved. */
 	const session = useRef<Promise<SessionInfo>>();
 	const openSession = () => {
@@ -193,6 +199,11 @@ export function TestPanel({
 				<p className="skills-notice warn" role="status" data-testid="test-real">
 					<TriangleAlert size={14} aria-hidden="true" /> {t("Real effects: what the agent does in this test is done.")}
 				</p>
+			)}
+			{sessionId !== undefined && (
+				<div className="skill-test-tools">
+					{modules.map(({ id, TestChatTools }) => TestChatTools !== undefined && <TestChatTools key={id} sessionId={sessionId} tools={tools} busy={running} />)}
+				</div>
 			)}
 			<div className="skill-test-log" data-testid="skill-test-log">
 				{messages.map((message) =>

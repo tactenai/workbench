@@ -150,9 +150,15 @@ export type WorkbenchModule = {
 	DraftNote?: ComponentType<DraftNoteProps>;
 	/**
 	 * Controls in a conversation's header, such as a switch kept in the session's metadata, and what they show.
-	 * `finishedTools` counts the tool calls finished in the conversation so far, so a tool can read again after one.
+	 * `finishedTools` counts the tool calls finished in the conversation so far, so a tool can read again after one;
+	 * `tools` are the conversation's tool calls, running ones included, by name.
 	 */
-	SessionTools?: ComponentType<{ session: SessionInfo; agent: string; finishedTools?: number }>;
+	SessionTools?: ComponentType<{ session: SessionInfo; agent: string; finishedTools?: number; tools?: SessionTool[] }>;
+	/**
+	 * What a test chat of a draft shows beside its log: its session, its finished tool calls, and whether a turn runs
+	 * (a test chat doesn't see tool calls as they start).
+	 */
+	TestChatTools?: ComponentType<{ sessionId: string; tools: SessionTool[]; busy: boolean }>;
 	/**
 	 * Where the files a person attaches in a conversation go, on a session that reports `files` (contracts/agent): the
 	 * module holding conversations' workspaces. The shell uses the first module that has one.
@@ -164,3 +170,6 @@ export type WorkbenchModule = {
 	 */
 	DetachedSession?: ComponentType<{ agent: string; sessionId: string }>;
 };
+
+/** A tool call in a conversation, as a module's session tools are given them. */
+export type SessionTool = { callId: string; name: string; state: "running" | "done" | "failed" };

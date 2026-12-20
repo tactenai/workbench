@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Action, composerMode, type ConversationState, initialState, type Pending, reducer } from "./reducer.ts";
+import { type Action, composerMode, type ConversationState, initialState, type Line, type Pending, reducer, sessionTools } from "./reducer.ts";
 import { SseParser } from "./stream.ts";
 
 const run = (actions: Action[], from: ConversationState = initialState) => actions.reduce(reducer, from);
@@ -241,5 +241,20 @@ describe("on a call", () => {
 		expect(reducer(heard, { type: "transcript", messages: [], since: 0 }).lines).toHaveLength(1);
 		const joined = reducer(heard, { type: "transcript", messages: [{ id: 7, role: "user", text: "Tell me a joke and a short one" }], since: 0 });
 		expect(joined.lines).toMatchObject([{ key: "e7" }]);
+	});
+});
+
+describe("session tools", () => {
+	it("lists the tool calls, running ones included, and nothing else", () => {
+		const lines = [
+			{ key: "u1", role: "user", text: "Open the page" },
+			{ key: "t1", role: "tool", callId: "c1", name: "browser_navigate", state: "done" },
+			{ key: "t2", role: "tool", callId: "c2", name: "browser_click", state: "running" },
+			{ key: "m1", role: "assistant", text: "Done" },
+		] as Line[];
+		expect(sessionTools(lines)).toEqual([
+			{ callId: "c1", name: "browser_navigate", state: "done" },
+			{ callId: "c2", name: "browser_click", state: "running" },
+		]);
 	});
 });
