@@ -25,6 +25,7 @@ import {
 	getVariableCatalog,
 	previewGreeting,
 	type NetworkMode,
+	type BrowsingMode,
 	type WorkspaceNetwork,
 } from "./api.ts";
 
@@ -75,6 +76,7 @@ export function tidy(content: AgentConfigContent): AgentConfigContent {
 	if (network !== undefined) {
 		const domains = [...new Set((network.domains ?? []).map((domain) => domain.trim().toLowerCase()).filter((domain) => domain !== ""))];
 		out.workspaceNetwork = network.mode === "allowlist" ? { mode: "allowlist", domains } : { mode: network.mode };
+		if (network.browsing !== undefined && network.browsing !== "off") out.workspaceNetwork.browsing = network.browsing;
 	}
 	const greeting = tidyGreeting(content.greeting);
 	if (greeting !== undefined) out.greeting = greeting;
@@ -624,6 +626,7 @@ function ModelTab({ content, models, onChange }: { content: AgentConfigContent; 
 }
 
 const NETWORK_MODES: NetworkMode[] = ["off", "allowlist", "public"];
+const BROWSING_MODES: BrowsingMode[] = ["off", "read", "act"];
 
 /**
  * 工作区联网: how far the agent's workspace, the sandbox each of its conversations gets, may reach the internet. Choices
@@ -634,7 +637,12 @@ export function NetworkTab({ content, ceiling, teammate, onChange }: { content: 
 	const current = content.workspaceNetwork ?? { mode: "off" as const };
 	const allowed = NETWORK_MODES.slice(0, NETWORK_MODES.indexOf(ceiling) + 1);
 	const label: Record<NetworkMode, string> = { off: t("Off"), allowlist: t("Listed sites"), public: t("All public sites") };
-	const set = (next: WorkspaceNetwork) => onChange({ ...content, workspaceNetwork: next });
+	const browsing = current.browsing ?? "off";
+	const browsingLabel: Record<BrowsingMode, string> = { off: t("No browser"), read: t("Read pages"), act: t("Act on pages") };
+	const browsingHint: Record<BrowsingMode, string> = { off: "", read: t("Loads and reads pages, sends nothing"), act: t("Can fill in and submit forms") };
+	// Changing the internet setting keeps the browsing one.
+	const set = (next: WorkspaceNetwork) => onChange({ ...content, workspaceNetwork: browsing === "off" ? next : { ...next, browsing } });
+	const setBrowsing = (mode: BrowsingMode) => onChange({ ...content, workspaceNetwork: { ...current, browsing: mode } });
 	return (
 		<div className="skills-form">
 			<Setting
@@ -668,6 +676,32 @@ export function NetworkTab({ content, ceiling, teammate, onChange }: { content: 
 				</p>
 			)}
 			<p className="quiet">{t("t10's own services and private addresses are never reachable. A change applies to the next connection, or to the next workspace for a wider one.")}</p>
+			<Setting
+				title={t("Web browsing")}
+				hint={t("Whether the agent may use a web browser in its workspace, for pages that need one. It reaches only the sites workspace internet allows.")}
+			>
+				<div role="radiogroup" aria-label={t("Web browsing")}>
+					{BROWSING_MODES.map((mode) => (
+						<label key={mode} className="with-label">
+							<input type="radio" name="workspace-browsing" checked={browsing === mode} onChange={() => setBrowsing(mode)} data-testid={`browsing-${mode}`} />
+							{browsingLabel[mode]}
+							{browsingHint[mode] !== "" && <span className="quiet"> · {browsingHint[mode]}</span>}
+						</label>
+					))}
+				</div>
+			</Setting>
+			{browsing !== "off" && current.mode === "off" && (
+				<p className="banner card-banner" role="note" data-testid="browsing-no-internet">
+					<TriangleAlert size={15} aria-hidden="true" />
+					{t("The browser can reach no site until workspace internet is on.")}
+				</p>
+			)}
+			{browsing === "act" && (
+				<p className="banner card-banner" role="note" data-testid="browsing-act-warning">
+					<TriangleAlert size={15} aria-hidden="true" />
+					{t("A page the agent reads can try to steer it into sending data, such as by filling in a form. Choose this only for agents whose sites you trust.")}
+				</p>
+			)}
 		</div>
 	);
 }
