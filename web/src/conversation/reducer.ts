@@ -348,3 +348,8 @@ export function composerMode(state: ConversationState, now: number): ComposerMod
 	const since = Math.max(state.lastEventAt, ...state.pending.map((item) => item.sentAt));
 	return now - since > STALL_MS ? "stalled" : "running";
 }
+
+/** The conversation's tool calls, running ones included, for the modules' session tools. */
+export function sessionTools(lines: Line[]): { callId: string; name: string; state: "running" | "done" | "failed" }[] {
+	return lines.flatMap((line) => (line.role === "tool" ? [{ callId: line.callId, name: line.name, state: line.state }] : []));
+}

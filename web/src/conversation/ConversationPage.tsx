@@ -18,7 +18,7 @@ import { useRefreshSessions, useSessions, useWorkspace } from "../shell/workspac
 import { startDictation, type DictationEvents } from "../lib/dictation.ts";
 import type { ComposerUploads } from "./attachments.tsx";
 import { Composer } from "./Composer.tsx";
-import { composerMode } from "./reducer.ts";
+import { composerMode, sessionTools } from "./reducer.ts";
 import { Transcript } from "./Transcript.tsx";
 import { useConversation } from "./useConversation.ts";
 import "./conversation.css";
@@ -88,6 +88,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 	const info = useQuery({ queryKey: ["session", sessionId, state.settled], queryFn: details, enabled: state.status === "open", retry: false });
 	// Tools in the header read again when a tool call finishes, such as a file the agent just wrote.
 	const finishedTools = useMemo(() => state.lines.filter((line) => line.role === "tool" && line.state !== "running").length, [state.lines]);
+	const tools = useMemo(() => sessionTools(state.lines), [state.lines]);
 	const outputs = useMemo(() => state.lines.flatMap((line) => (line.role === "assistant" ? outputsOf(line.key, line.text) : [])), [state.lines]);
 	const mode = signedOut ? "signed-out" : composerMode(state, now);
 	const stalled = state.pending.find((item) => item.state === "sending");
@@ -155,7 +156,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					<h1>{title}</h1>
 					{session !== undefined && modules.map(({ id, SessionChip }) => SessionChip !== undefined && <SessionChip key={id} session={session} />)}
 					<span className="spacer" />
-					{session !== undefined && !archived && modules.map(({ id, SessionTools }) => SessionTools !== undefined && <SessionTools key={`${id}-tools`} session={session} agent={agent} finishedTools={finishedTools} />)}
+					{session !== undefined && !archived && modules.map(({ id, SessionTools }) => SessionTools !== undefined && <SessionTools key={`${id}-tools`} session={session} agent={agent} finishedTools={finishedTools} tools={tools} />)}
 					<button ref={resultsTrigger} type="button" className="ghost" onClick={() => setResultsOpen(!resultsOpen)} aria-label={t("Results")} aria-expanded={resultsOpen}>
 						<PanelRight size={15} aria-hidden="true" />
 						<span className="label">{t("Results")}</span>

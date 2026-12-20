@@ -15,3 +15,20 @@
 @media (max-width: 640px) {
 	.sandbox-panel { position: fixed; top: 6.6rem; left: 0.5rem; right: 0.5rem; width: auto; }
 }
+/* The browser's live view: wide enough to read a page, and only a picture. */
+.browser-panel { width: min(44rem, 92vw); max-height: 80vh; }
+.browser-address { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.5rem 0.45rem; font-size: 0.8rem; color: var(--muted); }
+.browser-address > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-screen { position: relative; margin: 0 0.3rem; }
+.browser-screen img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px;
+	pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.browser-screen.closed img { filter: grayscale(0.6) opacity(0.75); }
+.browser-closed { position: absolute; top: 0.5rem; left: 0.5rem; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.75rem;
+	background: var(--surface); border: 1px solid var(--line); }
+.browser-step { margin: 0.45rem 0.5rem 0.2rem; font-size: 0.84rem; display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.browser-step.refused, .browser-step.failed { color: var(--warn, #b45309); }
+.browser-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--accent, #2563eb); animation: browser-pulse 1.2s ease-in-out infinite; }
+@keyframes browser-pulse { 50% { opacity: 0.35; } }
+/* Beside a test chat the panel sits in the column, not over it. */
+.skill-test-tools:empty { display: none; }
+.skill-test-tools .sandbox-panel { position: static; width: auto; max-height: none; box-shadow: none; margin-top: 0.35rem; animation: none; }
