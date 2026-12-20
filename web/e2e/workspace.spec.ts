@@ -127,6 +127,18 @@ test.describe("A conversation's Files", () => {
 		expect((await download).suggestedFilename()).toBe("summary.md");
 	});
 
+	test("the browser's screenshots show under .browser and download", async ({ page }) => {
+		const world: World = { files: [{ path: ".browser", type: "dir", size: 0, modified: at }, { path: ".browser/shot-1.png", type: "file", size: 48213, modified: at }, { path: "downloads", type: "dir", size: 0, modified: at }, { path: "downloads/report.pdf", type: "file", size: 9000, modified: at }], listed: 0, sent: [] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await page.getByTestId("workspace-files").click();
+		const panel = page.getByRole("dialog", { name: "Files" });
+		await expect(panel.getByText("shot-1.png")).toBeVisible();
+		await expect(panel.getByText("report.pdf")).toBeVisible();
+		const download = page.waitForEvent("download");
+		await panel.getByRole("link", { name: "Download shot-1.png" }).click();
+		await download;
+	});
+
 	test("long names show whole, so files that differ only at the end can be told apart", async ({ page }) => {
 		const names = ["expense_slide.pptx", "expense_slide_with_invoice_breakdown_v2.pptx", "物业公司数字化转型方案与三年实施路线图（董事会汇报终稿）.pptx", `Invoice-${"VDU7JVQ2".repeat(9)}-0001.pdf`];
 		const world: World = { files: [{ path: "outputs", type: "dir", size: 0, modified: at }, ...names.map((n) => ({ path: `outputs/${n}`, type: "file", size: 28_700, modified: at }))], listed: 0, sent: [] };
@@ -191,6 +203,36 @@ test.describe("Workspace internet", () => {
 		await open(page, "/t/ten_a/agents/ti", world);
 		await expect(page.getByTestId("agent-tab-instructions")).toBeVisible();
 		await expect(page.getByTestId("agent-tab-network")).toHaveCount(0);
+	});
+});
+
+test.describe("Web browsing", () => {
+	test("choosing act on pages shows the warning, and is saved beside internet access", async ({ page }) => {
+		const world: World = { listed: 0, sent: [], ceiling: "public" };
+		await open(page, "/t/ten_a/agents/ti", world);
+		await page.getByTestId("agent-tab-network").click();
+		await expect(page.getByTestId("browsing-off")).toBeChecked();
+		await page.getByTestId("network-public").check();
+		await page.getByTestId("browsing-act").check();
+		await expect(page.getByTestId("browsing-act-warning")).toContainText("can try to steer it into sending data");
+		await expect(page.getByTestId("browsing-no-internet")).toHaveCount(0);
+		await expect
+			.poll(() => world.sent.filter((s) => s.path.endsWith("/draft") && s.method === "PUT").map((s) => JSON.stringify((s.body as { content: unknown }).content)).pop())
+			.toBe(JSON.stringify({ workspaceNetwork: { mode: "public", browsing: "act" } }));
+	});
+
+	test("with internet off, read pages says the browser reaches no site", async ({ page }) => {
+		const world: World = { listed: 0, sent: [], ceiling: "allowlist" };
+		await open(page, "/t/ten_a/agents/ti", world);
+		await page.getByTestId("agent-tab-network").click();
+		await expect(page.getByTestId("network-off")).toBeChecked();
+		await page.getByTestId("browsing-read").check();
+		await expect(page.getByTestId("browsing-no-internet")).toContainText("can reach no site until workspace internet is on");
+		await expect(page.getByTestId("browsing-act-warning")).toHaveCount(0);
+		// Turning internet on keeps the choice and clears the note.
+		await page.getByTestId("network-allowlist").check();
+		await expect(page.getByTestId("browsing-read")).toBeChecked();
+		await expect(page.getByTestId("browsing-no-internet")).toHaveCount(0);
 	});
 });
 
