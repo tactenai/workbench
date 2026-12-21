@@ -70,6 +70,10 @@ function Conversation({ sessionId }: { sessionId: string }) {
 	const [now, setNow] = useState(Date.now);
 	const resultsTrigger = useRef<HTMLButtonElement>(null);
 	const [resultsChoice, setResultsOpen] = useState<boolean>();
+	// A tool in the header, such as the live browser, may take the side instead of Results.
+	const [side, setSide] = useState<HTMLElement | null>(null);
+	const [sideTaken, setSideTaken] = useState(false);
+	const [asked, setAsked] = useState(0);
 	const wide = useMedia(`(min-width: ${THREE_PANES_PX}px)`);
 	const [tab, setTab] = useState<ResultsTab>("outputs");
 	const [selected, setSelected] = useState<Output>();
@@ -104,6 +108,8 @@ function Conversation({ sessionId }: { sessionId: string }) {
 		[uploader, session],
 	);
 	const fileHref = useMemo(() => (uploader?.href === undefined || session === undefined ? undefined : (path: string) => uploader.href?.(session, path)), [uploader, session]);
+	// What a module's tool sends for the person, as if they had typed it.
+	const say = (text: string) => void send([{ type: "text", text }], text, 0, state.busy).then(refresh);
 	const { confirm, toast } = useFeedback();
 	// An untitled conversation, as another client may leave one, is named from the person's first message once it's read.
 	const named = useRef(false);
@@ -130,7 +136,11 @@ function Conversation({ sessionId }: { sessionId: string }) {
 	};
 	const resultCount = outputs.length + state.tasks.length;
 	// An empty pane only takes room from the reply, so it waits until there's something in it.
-	const resultsOpen = resultsChoice ?? (resultCount > 0 && wide);
+	const resultsOpen = !sideTaken && (resultsChoice ?? (resultCount > 0 && wide));
+	const showResults = () => {
+		setResultsOpen(true);
+		if (sideTaken) setAsked(asked + 1);
+	};
 	const sendResult = resultAction === undefined ? {} : { resultAction: { label: resultAction.label, icon: resultAction.icon, run: setTaskText } };
 
 	if (state.status === "detached" || session?.detached === true) {
@@ -156,8 +166,8 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					<h1>{title}</h1>
 					{session !== undefined && modules.map(({ id, SessionChip }) => SessionChip !== undefined && <SessionChip key={id} session={session} />)}
 					<span className="spacer" />
-					{session !== undefined && !archived && modules.map(({ id, SessionTools }) => SessionTools !== undefined && <SessionTools key={`${id}-tools`} session={session} agent={agent} finishedTools={finishedTools} tools={tools} />)}
-					<button ref={resultsTrigger} type="button" className="ghost" onClick={() => setResultsOpen(!resultsOpen)} aria-label={t("Results")} aria-expanded={resultsOpen}>
+					{session !== undefined && !archived && modules.map(({ id, SessionTools }) => SessionTools !== undefined && <SessionTools key={`${id}-tools`} session={session} agent={agent} finishedTools={finishedTools} tools={tools} busy={state.busy} send={say} side={{ element: side, asked, onOpen: setSideTaken }} />)}
+					<button ref={resultsTrigger} type="button" className="ghost" onClick={() => (resultsOpen ? setResultsOpen(false) : showResults())} aria-label={t("Results")} aria-expanded={resultsOpen}>
 						<PanelRight size={15} aria-hidden="true" />
 						<span className="label">{t("Results")}</span>
 						{resultCount > 0 && <span className="badge">{resultCount}</span>}
@@ -183,7 +193,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					onOpenOutput={(output) => {
 						setSelected(output);
 						setTab("outputs");
-						setResultsOpen(true);
+						showResults();
 					}}
 					{...sendResult}
 					onRegenerate={() => {
@@ -239,6 +249,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					/>
 				)}
 			</div>
+			<div ref={setSide} className="conversation-side" />
 			{resultsOpen && (
 				<ResultsPanel
 					state={state}

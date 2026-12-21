@@ -13,3 +13,5 @@
 	font-size: 0.92rem;
 }
 .conversation-empty span { flex: 1; min-width: 12rem; }
+/* Where a tool draws beside the conversation: what it draws is the pane. */
+.conversation-side { display: contents; }

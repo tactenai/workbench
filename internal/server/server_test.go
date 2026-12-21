@@ -71,16 +71,17 @@ func newServerWithAuth(t *testing.T, sessions *fakeSessions, upstream string, st
 		LiveKitURL: "ws://localhost:8890", Profiles: []string{"chat"},
 		Agents: []config.Agent{{Name: "assistant"}, {Name: "assistant.r1"}},
 	}
-	var agents []config.Agent
+	var agents, modules []config.Agent
 	if upstream != "" {
 		parsed, err := url.Parse(upstream)
 		if err != nil {
 			t.Fatal(err)
 		}
 		agents = []config.Agent{{Name: "assistant", URL: parsed}}
+		modules = []config.Agent{{Name: "sandbox", URL: parsed}}
 	}
 	return New(Deps{
-		Config: cfg, Sessions: sessions, Proxy: proxy.New(agents, nil, nil), Auth: &session.AuthClient{URL: auth.URL, HTTP: auth.Client()},
+		Config: cfg, Sessions: sessions, Proxy: proxy.New(agents, modules, nil), Auth: &session.AuthClient{URL: auth.URL, HTTP: auth.Client()},
 		Web: fstest.MapFS{
 			"index.html":    {Data: []byte("<html>app</html>")},
 			"assets/app.js": {Data: []byte("console.log(1)")},
@@ -125,6 +126,30 @@ func TestVoiceSocketsNeedSameOrigin(t *testing.T) {
 		h.ServeHTTP(w, r)
 		if w.Code != want || reached != (want == 200) {
 			t.Errorf("origin %q: status %d, reached %v: %s", origin, w.Code, reached, w.Body)
+		}
+	}
+}
+
+// A module's socket too: another site's page can't open one with the person's
+// cookie, and the handshake never passes as a plain read.
+func TestModuleSocketsNeedSameOrigin(t *testing.T) {
+	var upgrade string
+	var reached bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { reached, upgrade = true, r.Header.Get("Upgrade") }))
+	defer upstream.Close()
+	h := newServer(t, &fakeSessions{}, upstream.URL)
+	for origin, want := range map[string]int{"": 403, "https://evil.example": 403, "http://127.0.0.1:8083": 200} {
+		reached, upgrade = false, ""
+		r := httptest.NewRequest("GET", "/api/modules/sandbox/me/workspaces/ti.r0.1/browser/control", nil)
+		r.Header.Set("Connection", "Upgrade")
+		r.Header.Set("Upgrade", "websocket")
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want || reached != (want == 200) || (want == 200 && upgrade != "websocket") {
+			t.Errorf("origin %q: status %d, reached %v, upgrade %q: %s", origin, w.Code, reached, upgrade, w.Body)
 		}
 	}
 }

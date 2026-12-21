@@ -98,9 +98,21 @@ func (s *Server) Handler() http.Handler {
 	handle("GET /api/agents/{agent}/voice", s.socketOrigin(s.user(func(w http.ResponseWriter, r *http.Request, id session.Identity) {
 		s.Proxy.Voice(w, r, r.PathValue("agent"), id.Access)
 	})))
-	handle("/api/modules/{module}/{path...}", s.sameOrigin(s.user(func(w http.ResponseWriter, r *http.Request, id session.Identity) {
+	module := s.sameOrigin(s.user(func(w http.ResponseWriter, r *http.Request, id session.Identity) {
 		s.Proxy.Module(w, r, r.PathValue("module"), r.PathValue("path"), id.Access)
-	})))
+	}))
+	// A module's WebSocket, such as control of a conversation's browser. A
+	// handshake never goes the way of a plain GET, which any origin may send.
+	moduleSocket := s.socketOrigin(s.user(func(w http.ResponseWriter, r *http.Request, id session.Identity) {
+		s.Proxy.ModuleSocket(w, r, r.PathValue("module"), r.PathValue("path"), id.Access)
+	}))
+	handle("/api/modules/{module}/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") != "" {
+			moduleSocket.ServeHTTP(w, r)
+			return
+		}
+		module.ServeHTTP(w, r)
+	}))
 	org := s.sameOrigin(s.user(func(w http.ResponseWriter, r *http.Request, id session.Identity) {
 		s.Proxy.Org(w, r, r.PathValue("tenant"), r.PathValue("path"), id.Access)
 	}))

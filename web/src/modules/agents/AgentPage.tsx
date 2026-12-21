@@ -76,7 +76,10 @@ export function tidy(content: AgentConfigContent): AgentConfigContent {
 	if (network !== undefined) {
 		const domains = [...new Set((network.domains ?? []).map((domain) => domain.trim().toLowerCase()).filter((domain) => domain !== ""))];
 		out.workspaceNetwork = network.mode === "allowlist" ? { mode: "allowlist", domains } : { mode: network.mode };
-		if (network.browsing !== undefined && network.browsing !== "off") out.workspaceNetwork.browsing = network.browsing;
+		if (network.browsing !== undefined && network.browsing !== "off") {
+			out.workspaceNetwork.browsing = network.browsing;
+			if (network.takeover === true) out.workspaceNetwork.takeover = true;
+		}
 	}
 	const greeting = tidyGreeting(content.greeting);
 	if (greeting !== undefined) out.greeting = greeting;
@@ -640,8 +643,8 @@ export function NetworkTab({ content, ceiling, teammate, onChange }: { content: 
 	const browsing = current.browsing ?? "off";
 	const browsingLabel: Record<BrowsingMode, string> = { off: t("No browser"), read: t("Read pages"), act: t("Act on pages") };
 	const browsingHint: Record<BrowsingMode, string> = { off: "", read: t("Loads and reads pages, sends nothing"), act: t("Can fill in and submit forms") };
-	// Changing the internet setting keeps the browsing one.
-	const set = (next: WorkspaceNetwork) => onChange({ ...content, workspaceNetwork: browsing === "off" ? next : { ...next, browsing } });
+	// Changing the internet setting keeps the browsing ones.
+	const set = (next: WorkspaceNetwork) => onChange({ ...content, workspaceNetwork: browsing === "off" ? next : { ...next, browsing, ...(current.takeover === true ? { takeover: true } : {}) } });
 	const setBrowsing = (mode: BrowsingMode) => onChange({ ...content, workspaceNetwork: { ...current, browsing: mode } });
 	return (
 		<div className="skills-form">
@@ -694,6 +697,25 @@ export function NetworkTab({ content, ceiling, teammate, onChange }: { content: 
 				<p className="banner card-banner" role="note" data-testid="browsing-no-internet">
 					<TriangleAlert size={15} aria-hidden="true" />
 					{t("The browser can reach no site until workspace internet is on.")}
+				</p>
+			)}
+			{browsing !== "off" && !teammate && (
+				<Setting title={t("Taking control")} hint={t("Whether the person in a conversation may use the agent's browser themselves, for example to sign in or enter a code, and hand it back.")}>
+					<label className="with-label">
+						<input
+							type="checkbox"
+							checked={current.takeover === true}
+							onChange={(event) => onChange({ ...content, workspaceNetwork: { ...current, browsing, takeover: event.target.checked } })}
+							data-testid="browsing-takeover"
+						/>
+						{t("Let members take control of the browser")}
+					</label>
+				</Setting>
+			)}
+			{browsing !== "off" && !teammate && current.takeover === true && (
+				<p className="banner card-banner" role="note" data-testid="browsing-takeover-warning">
+					<TriangleAlert size={15} aria-hidden="true" />
+					{t("After a hand-back the agent can use whatever the person left signed in, until the browser closes. Tell members to use accounts with little access, never a bank's or an administrator's.")}
 				</p>
 			)}
 			{browsing === "act" && (

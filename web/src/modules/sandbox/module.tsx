@@ -1,11 +1,11 @@
 import type { SessionInfo } from "../../lib/agent.ts";
-import type { SessionTool, WorkbenchModule } from "../types.ts";
+import type { SessionTool, SidePlace, WorkbenchModule } from "../types.ts";
 import { fileHref, removeUpload, simulated, upload } from "./api.ts";
 import { SessionBrowser, TestChatBrowser } from "./Browser.tsx";
 import { SessionFiles } from "./Files.tsx";
 
 /** The conversation header's 浏览器 (Browser), then 文件 (Files). */
-function SessionTools(props: { session: SessionInfo; agent: string; finishedTools?: number; tools?: SessionTool[] }) {
+function SessionTools(props: { session: SessionInfo; agent: string; finishedTools?: number; tools?: SessionTool[]; busy?: boolean; send?(text: string): void; side?: SidePlace }) {
 	return (
 		<>
 			<SessionBrowser {...props} />
@@ -16,7 +16,7 @@ function SessionTools(props: { session: SessionInfo; agent: string; finishedTool
 
 /**
  * Workspaces, from `t10-sandbox`: a conversation's 文件 (Files) in its header, once it has a workspace, its 浏览器
- * (Browser) live once the agent browses, in a test chat too, and where files a person attaches in a conversation go.
+ * (Browser) live once the agent browses, which the person may take control of, in a test chat too, and where files a person attaches in a conversation go.
  * It has no menu entry and no settings here: whether an agent may reach the internet from its workspace is part of the
  * agent's customization, in the agents module.
  */

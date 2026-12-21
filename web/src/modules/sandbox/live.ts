@@ -26,8 +26,8 @@ export type Step = {
 	action?: string;
 };
 
-/** Why a stream ended. */
-export type EndReason = "not_open" | "closed" | "stopped" | "time" | "unavailable";
+/** Why a stream ended. `lost` is this side's: it was live, and the connection dropped. */
+export type EndReason = "not_open" | "closed" | "stopped" | "time" | "unavailable" | "lost";
 
 export type Live = {
 	/** connecting until the first event; live while frames come; ended with why. */
@@ -41,6 +41,14 @@ export type Live = {
 	width?: number;
 	height?: number;
 	step?: Step;
+	/** The latest steps, oldest first: a step that ended replaces its start. */
+	steps?: Step[];
+	/** Whether this person may take control of the browser, as their tenant's admins set for the agent. */
+	control?: boolean;
+	/** What the agent asked the person to do in the browser, until it goes on or they hand it back. */
+	ask?: string;
+	/** A person holds control: this one, in another tab. */
+	person?: boolean;
 };
 
 export type LiveEvent =
@@ -48,23 +56,47 @@ export type LiveEvent =
 	| { type: "page"; url: string; title: string; tabs: number }
 	| { type: "frame"; jpeg: string; width: number; height: number }
 	| ({ type: "step" } & Step)
+	| { type: "control"; allowed: boolean }
+	| { type: "ask"; reason: string }
+	| { type: "person"; state: "start" | "end" }
 	| { type: "end"; reason: EndReason };
+
+const KEPT_STEPS = 12;
+
+/** Whether the browser is gone, whatever the stream called it. */
+export const isClosed = (live: Live) => live.status === "ended" && (live.reason === "closed" || live.reason === "stopped" || live.reason === "not_open");
+
+/** An address a person may open in their own browser: a web page's only. */
+export const openable = (url: string | undefined) => (url !== undefined && /^https?:\/\//i.test(url) ? url : undefined);
 
 /** The view after one event. A new stream keeps the last picture until its own first frame. */
 export function liveReduce(state: Live, event: LiveEvent): Live {
 	switch (event.type) {
 		case "connecting":
-			return { ...state, status: "connecting", reason: undefined };
+			return { ...state, status: "connecting", reason: undefined, ask: undefined, person: undefined };
 		case "page":
 			return { ...state, status: "live", url: event.url, title: event.title, tabs: event.tabs };
 		case "frame":
 			return { ...state, status: "live", frame: `data:image/jpeg;base64,${event.jpeg}`, width: event.width, height: event.height };
 		case "step": {
-			const { type: _, ...step } = event;
-			return { ...state, status: "live", step };
+			const { type: _, ...told } = event;
+			const steps = state.steps ?? [];
+			const before = steps[steps.length - 1];
+			// A stream that connects again may tell the last step once more.
+			const same = before !== undefined && before.tool === told.tool && (before.state === "start" || (before.state === told.state && before.target === told.target));
+			const step: Step = same ? { ...before, ...told } : told;
+			const kept = same ? steps.slice(0, -1) : steps;
+			// Any call but asking means the agent goes on by itself.
+			return { ...state, status: "live", step, steps: [...kept, step].slice(-KEPT_STEPS), ...(step.tool === "ask_person" ? {} : { ask: undefined }) };
 		}
+		case "control":
+			return { ...state, control: event.allowed };
+		case "ask":
+			return { ...state, ask: event.reason };
+		case "person":
+			return { ...state, person: event.state === "start" };
 		case "end":
-			return { ...state, status: "ended", reason: event.reason };
+			return { ...state, status: "ended", reason: event.reason, ask: undefined, person: undefined };
 	}
 }
 
@@ -103,6 +135,8 @@ export function stepLabel(step: Step, t: Translate): string {
 		}
 		case "download":
 			return t("Downloading");
+		case "ask_person":
+			return t("Asking you to take control");
 		default:
 			return t("Working in the browser");
 	}
@@ -118,9 +152,9 @@ export function stepOutcome(step: Step, t: Translate): string | undefined {
 /** What the panel says over or instead of the picture. */
 export function liveStatus(live: Live, t: Translate): string {
 	if (live.status === "ended") {
-		if (live.reason === "not_open") return t("The browser isn't open");
+		if (live.reason === "not_open" && live.frame === undefined) return t("The browser isn't open");
 		if (live.reason === "unavailable") return t("Live view isn't available here");
-		if (live.reason === "time") return t("Connecting…");
+		if (live.reason === "time" || live.reason === "lost") return t("Connecting…");
 		return t("Closed");
 	}
 	if (live.status === "live") return t("Live now");

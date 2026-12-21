@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBrowserTool, liveHref, liveReduce, liveStatus, reconnects, stepLabel, stepOutcome, type Live } from "./live.ts";
+import { isClosed, openable, type Step, isBrowserTool, liveHref, liveReduce, liveStatus, reconnects, stepLabel, stepOutcome, type Live } from "./live.ts";
 
 const t = (key: string, vars?: Record<string, string | number>) => key.replace(/\{(\w+)\}/g, (_, name: string) => String(vars?.[name] ?? ""));
 
@@ -33,6 +33,24 @@ describe("live view", () => {
 		expect(reconnects("time")).toBe(true);
 		// A new stream keeps the last picture until its own first frame.
 		expect(liveReduce(live, { type: "connecting" }).frame).toBe("data:image/jpeg;base64,AAA");
+	});
+
+	it("keeps the latest steps, each once, and what a closed browser was", () => {
+		let live: Live = { status: "live" };
+		const steps: Step[] = [
+			{ tool: "navigate", state: "start", target: "https://a.test/" }, { tool: "navigate", state: "done" },
+			{ tool: "click", state: "start", target: "Next" }, { tool: "click", state: "refused", target: "Next" }, { tool: "click", state: "refused", target: "Next" },
+			{ tool: "click", state: "start", target: "Next" },
+		];
+		for (const step of steps) live = liveReduce(live, { type: "step", ...step });
+		expect(live.steps).toEqual([
+			{ tool: "navigate", state: "done", target: "https://a.test/" }, { tool: "click", state: "refused", target: "Next" }, { tool: "click", state: "start", target: "Next" },
+		]);
+		expect(isClosed(live)).toBe(false);
+		expect(isClosed({ status: "ended", reason: "not_open" })).toBe(true);
+		expect(liveStatus({ status: "ended", reason: "not_open", frame: "data:" }, t)).toBe("Closed");
+		expect(openable("https://a.test/")).toBe("https://a.test/");
+		expect(openable("javascript:alert(1)")).toBeUndefined();
 	});
 
 	it("says each step in people's words, and how a step that didn't simply work ended", () => {
