@@ -35,6 +35,10 @@ function BrowserView({ sessionId, simulate, tools, busy, turn, send, side }: { s
 	const { t } = useI18n();
 	const calls = tools.filter((tool) => isBrowserTool(tool.name));
 	const running = calls.some((call) => call.state === "running");
+	const finished = calls.filter((call) => call.state !== "running").length;
+	// The calls that had finished when the panel last looked for a browser.
+	const looked = useRef({ finished, now: finished });
+	looked.current.now = finished;
 	const dismissKey = `browser-closed:${sessionId}`;
 	const [dismissed, setDismissed] = useState(() => sessionStorage.getItem(dismissKey) === "1");
 	const [open, setOpen] = useState(false);
@@ -87,6 +91,7 @@ function BrowserView({ sessionId, simulate, tools, busy, turn, send, side }: { s
 	useEffect(() => {
 		if (!want) return;
 		dispatch({ type: "connecting" });
+		looked.current.finished = looked.current.now;
 		const source = new EventSource(liveHref(sessionId, simulate));
 		let ended = false;
 		let streamed = false;
@@ -130,10 +135,12 @@ function BrowserView({ sessionId, simulate, tools, busy, turn, send, side }: { s
 			setAttempt((n) => n + 1);
 			return;
 		}
-		if (live.reason !== "lost" && (!active || (live.reason !== "not_open" && live.reason !== undefined))) return;
+		// A quick call can start the browser and finish after this looked, so it looks once more then.
+		const missed = live.reason === "not_open" && looked.current.finished !== finished;
+		if (live.reason !== "lost" && !missed && (!active || (live.reason !== "not_open" && live.reason !== undefined))) return;
 		const timer = setTimeout(() => setAttempt((n) => n + 1), retryAfter);
 		return () => clearTimeout(timer);
-	}, [want, live.status, live.reason, active]);
+	}, [want, live.status, live.reason, active, finished]);
 
 	// A new browser call after the browser closed: connect again.
 	useEffect(() => {

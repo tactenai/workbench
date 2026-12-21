@@ -421,6 +421,17 @@ test.describe("A conversation's browser, live", () => {
 		expect(world.watched?.length).toBeGreaterThanOrEqual(2);
 	});
 
+	test("finds the browser after a call too quick for its first look, and then stops looking", async ({ page }) => {
+		const world: World = { files: [], listed: 0, sent: [], watched: [], stays: true, live: [sse("end", { reason: "not_open" }), browsing()] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await push(page, { type: "tool.started", callId: "c1", name: "workspace:browser_navigate", turnId: "t1" });
+		const panel = page.getByTestId("browser-panel");
+		await expect(panel.getByTestId("browser-status")).toHaveText("The browser isn't open");
+		await push(page, { type: "tool.finished", callId: "c1", isError: false, turnId: "t1" });
+		await expect(panel.getByTestId("browser-frame")).toBeVisible({ timeout: 5000 });
+		expect(world.watched).toHaveLength(2);
+	});
+
 	test("in Chinese", async ({ page }) => {
 		const world: World = { files: [], listed: 0, sent: [], language: "zh-Hans", live: [browsing() + sse("step", { type: "step", tool: "click", state: "refused", target: "Send" })], watched: [] };
 		await open(page, "/t/ten_a/c/ti.r0.1", world);
