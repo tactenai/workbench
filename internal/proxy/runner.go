@@ -20,7 +20,11 @@ import (
 var runnerRoutes = []string{"lease", "firings", "disconnect"}
 
 // runnerForwarded is what a runner may pass on: an MCP client's headers too.
-var runnerForwarded = []string{"Accept", "Content-Type", "Last-Event-ID", "Mcp-Session-Id", "Mcp-Protocol-Version"}
+var runnerForwarded = []string{"Accept", "Content-Type", "Last-Event-Id", "Mcp-Session-Id", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name"}
+
+// runnerParams start the headers in which an MCP client of 2026-07-28 repeats
+// parameters a tool marks.
+const runnerParams = "Mcp-Param-"
 
 // Runner passes a runner's call to t10-automations, mapping /runner/v1/x to
 // /v1/runner/x.
@@ -137,9 +141,9 @@ func (p *Proxy) forwardRunner(w http.ResponseWriter, r *http.Request, target *ur
 		return
 	}
 	headers := http.Header{}
-	for _, name := range runnerForwarded {
-		if value := r.Header.Get(name); value != "" {
-			headers.Set(name, value)
+	for name, values := range r.Header {
+		if slices.Contains(runnerForwarded, name) || strings.HasPrefix(name, runnerParams) {
+			headers[name] = values
 		}
 	}
 	headers.Set(clientHeader, "t10-runner")

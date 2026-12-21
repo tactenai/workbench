@@ -213,3 +213,37 @@ func TestRunnerFilesPassesItsTokenThrough(t *testing.T) {
 		t.Errorf("with no collab: %d", w.Code)
 	}
 }
+
+// A call of MCP 2026-07-28 repeats its method, tool and marked parameters in headers,
+// which the tool gateway checks against the body, so they pass as they came.
+func TestRunnerMCPKeepsTheCurrentVersionsHeaders(t *testing.T) {
+	var got http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.Header }))
+	defer upstream.Close()
+	p := New(nil, nil, nil)
+	p.Tools = mustURL(t, upstream.URL)
+
+	r := httptest.NewRequest("POST", "/runner/mcp", strings.NewReader("{}"))
+	r.Header.Set("Authorization", "Bearer firing-token")
+	want := map[string]string{"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "=?base64?5p+l6K+i?=", "Mcp-Param-Region": "us-west1"}
+	for name, value := range want {
+		r.Header.Set(name, value)
+	}
+	// Twice is for the gateway to refuse, not for this to choose one.
+	r.Header.Add("Mcp-Name", "work_get")
+	for name, value := range map[string]string{"Cookie": "wb_session=secret", "X-Tenant-ID": "ten_2", "Mcp-Other": "x"} {
+		r.Header.Set(name, value)
+	}
+	p.RunnerMCP(httptest.NewRecorder(), r)
+	for name, value := range want {
+		if got.Get(name) != value {
+			t.Errorf("%s: %q", name, got.Get(name))
+		}
+	}
+	if len(got.Values("Mcp-Name")) != 2 {
+		t.Errorf("Mcp-Name: %q", got.Values("Mcp-Name"))
+	}
+	if got.Get("Cookie")+got.Get("X-Tenant-ID")+got.Get("Mcp-Other") != "" {
+		t.Errorf("passed on: %v", got)
+	}
+}

@@ -78,7 +78,10 @@ export function ConnectorPage() {
 	const failed = (e: Error) => setError(e.message || describe(e));
 	const save = useMutation({ mutationFn: () => saveConnector(id, { ...draft, title }), onSuccess: done, onError: failed });
 	const credential = useMutation({
-		mutationFn: () => putCredential(id, draft.auth.kind === "api_key" ? { key: secret } : { client_secret: secret }),
+		// Saved first: the secret is kept with the settings it's for, and refused for others.
+		mutationFn: async () => (
+			await saveConnector(id, { ...draft, title }), putCredential(id, draft.auth.kind === "api_key" ? { key: secret } : { client_secret: secret })
+		),
 		onSuccess: (body) => {
 			done(body);
 			setSecret("");
