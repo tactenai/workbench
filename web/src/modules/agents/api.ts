@@ -261,7 +261,7 @@ export type AgentConfigDraft = { content: AgentConfigContent; base_version: numb
 /** Workspace internet: none, listed sites (a name, or *. for its subdomains), or every public site. */
 export type NetworkMode = "off" | "allowlist" | "public";
 export type BrowsingMode = "off" | "read" | "act";
-export type WorkspaceNetwork = { mode: NetworkMode; domains?: string[]; browsing?: BrowsingMode };
+export type WorkspaceNetwork = { mode: NetworkMode; domains?: string[]; browsing?: BrowsingMode; takeover?: boolean };
 
 /** One agent's customization, your draft, and what the platform allows, up to its workspace internet ceiling. */
 export type AgentConfigView = { config: AgentConfig; draft: AgentConfigDraft | null; models: string[]; keep_tools: string[]; workspace_network_ceiling?: NetworkMode };

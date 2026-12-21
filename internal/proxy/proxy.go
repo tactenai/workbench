@@ -151,9 +151,9 @@ func (p *Proxy) Agent(w http.ResponseWriter, r *http.Request, agent, token strin
 	p.forward(w, r.WithContext(ctx), target.JoinPath("agent"), headers, token)
 }
 
-// voiceHeaders carry a WebSocket handshake. The proxy keeps Connection and
-// Upgrade for it, and these must reach the gateway too.
-var voiceHeaders = []string{"Connection", "Upgrade", "Sec-WebSocket-Key", "Sec-WebSocket-Version"}
+// socketHeaders carry a WebSocket handshake. The proxy keeps Connection and
+// Upgrade for it, and these must reach the upstream too.
+var socketHeaders = []string{"Connection", "Upgrade", "Sec-WebSocket-Key", "Sec-WebSocket-Version"}
 
 // Voice relays a voice message's WebSocket to the agent's /agent/voice, which is
 // ai-gateway-agent's: it hears the audio and sends the text as the person's turn.
@@ -170,12 +170,7 @@ func (p *Proxy) Voice(w http.ResponseWriter, r *http.Request, agent, token strin
 		WriteError(w, http.StatusNotFound, "unknown_agent", "no such agent")
 		return
 	}
-	headers := http.Header{}
-	for _, name := range voiceHeaders {
-		if value := r.Header.Get(name); value != "" {
-			headers.Set(name, value)
-		}
-	}
+	headers := socketHandshake(r)
 	headers.Set(sessionHeader, session)
 	telemetry.Inject(r.Context(), headers)
 	query := url.Values{}
@@ -184,6 +179,37 @@ func (p *Proxy) Voice(w http.ResponseWriter, r *http.Request, agent, token strin
 	}
 	r.URL.RawQuery = query.Encode()
 	p.forward(w, r, target.JoinPath("agent", "voice"), headers, token)
+}
+
+// socketHandshake is what of a WebSocket handshake goes on: not its cookies,
+// its origin or its extensions.
+func socketHandshake(r *http.Request) http.Header {
+	headers := http.Header{}
+	for _, name := range socketHeaders {
+		if value := r.Header.Get(name); value != "" {
+			headers.Set(name, value)
+		}
+	}
+	return headers
+}
+
+// ModuleSocket relays a WebSocket to a business module, by the same path as
+// Module. The caller checks the page's origin first.
+func (p *Proxy) ModuleSocket(w http.ResponseWriter, r *http.Request, id, path, token string) {
+	if r.Method != http.MethodGet || !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "only a WebSocket can be opened here")
+		return
+	}
+	modules := p.moduleList()
+	i := slices.IndexFunc(modules, func(m config.Agent) bool { return m.Name == id })
+	if i < 0 {
+		WriteError(w, http.StatusNotFound, "unknown_module", "that module isn't available here")
+		return
+	}
+	headers := socketHandshake(r)
+	headers.Set(clientHeader, clientName)
+	telemetry.Inject(r.Context(), headers)
+	p.forward(w, r, modules[i].URL.JoinPath("v1", strings.TrimPrefix(path, "v1/")), headers, token)
 }
 
 // usageGate is the context key for the check on a session.get answer.

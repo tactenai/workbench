@@ -125,9 +125,10 @@ export function TestPanel({
 		}
 	}, [agent, sessionId, simulate, messages, marks]);
 
-	const send = async () => {
-		const text = input.trim();
-		if (!canSend) return;
+	/** Sends what's typed, or `said`, which a module's tool says for the person. */
+	const send = async (said?: string) => {
+		const text = said ?? input.trim();
+		if (said === undefined ? !canSend : running || start !== undefined) return;
 		setRunning(true);
 		setError(undefined);
 		try {
@@ -143,12 +144,12 @@ export function TestPanel({
 				setMessages([{ id: Number.MAX_SAFE_INTEGER, role: "user", text }]);
 			} else {
 				id = (await openSession()).sessionId;
-				const { input: prompt } = promptOf(text, [], files.attachments);
-				setInput("");
+				const { input: prompt } = promptOf(text, [], said === undefined ? files.attachments : []);
+				if (said === undefined) setInput("");
 				const turnId = newTurnId();
 				setMessages((current) => [...current, { id: Number.MAX_SAFE_INTEGER, role: "user", text, files: filesOf(prompt) }]);
 				await rpc(agent, "session.prompt", { input: prompt, requestId: crypto.randomUUID(), turnId, wait: false }, id, turnId);
-				files.clear();
+				if (said === undefined) files.clear();
 			}
 			const started = Date.now();
 			while (Date.now() - started < WAIT_MS) {
@@ -202,7 +203,7 @@ export function TestPanel({
 			)}
 			{sessionId !== undefined && (
 				<div className="skill-test-tools">
-					{modules.map(({ id, TestChatTools }) => TestChatTools !== undefined && <TestChatTools key={id} sessionId={sessionId} tools={tools} busy={running} />)}
+					{modules.map(({ id, TestChatTools }) => TestChatTools !== undefined && <TestChatTools key={id} sessionId={sessionId} tools={tools} busy={running} send={(text) => void send(text)} />)}
 				</div>
 			)}
 			<div className="skill-test-log" data-testid="skill-test-log">

@@ -104,6 +104,12 @@ export type SetupStep = {
 /** One record search found: its name, and its page in the module. */
 export type SearchHit = { key: string; label: string; to: string; hint?: string };
 
+/**
+ * The place beside a conversation, which Results shares: one of them shows at a time. A tool draws into `element` (a
+ * portal) and says through `onOpen` whether it does; `asked` goes up when the person asks for Results instead.
+ */
+export type SidePlace = { element: HTMLElement | null; asked: number; onOpen(open: boolean): void };
+
 export type WorkbenchModule = {
 	/** The ID in its manifest, and in `MODULE_URLS`. */
 	id: string;
@@ -151,14 +157,16 @@ export type WorkbenchModule = {
 	/**
 	 * Controls in a conversation's header, such as a switch kept in the session's metadata, and what they show.
 	 * `finishedTools` counts the tool calls finished in the conversation so far, so a tool can read again after one;
-	 * `tools` are the conversation's tool calls, running ones included, by name.
+	 * `tools` are the conversation's tool calls, running ones included, by name; `busy` is whether a turn runs; `send`
+	 * sends a message as the person, as the composer does, for something they did in the tool. `side` is the place beside
+	 * the conversation, for what a tool shows at length.
 	 */
-	SessionTools?: ComponentType<{ session: SessionInfo; agent: string; finishedTools?: number; tools?: SessionTool[] }>;
+	SessionTools?: ComponentType<{ session: SessionInfo; agent: string; finishedTools?: number; tools?: SessionTool[]; busy?: boolean; send?(text: string): void; side?: SidePlace }>;
 	/**
 	 * What a test chat of a draft shows beside its log: its session, its finished tool calls, and whether a turn runs
-	 * (a test chat doesn't see tool calls as they start).
+	 * (a test chat doesn't see tool calls as they start); `send` as for `SessionTools`.
 	 */
-	TestChatTools?: ComponentType<{ sessionId: string; tools: SessionTool[]; busy: boolean }>;
+	TestChatTools?: ComponentType<{ sessionId: string; tools: SessionTool[]; busy: boolean; send?(text: string): void }>;
 	/**
 	 * Where the files a person attaches in a conversation go, on a session that reports `files` (contracts/agent): the
 	 * module holding conversations' workspaces. The shell uses the first module that has one.
