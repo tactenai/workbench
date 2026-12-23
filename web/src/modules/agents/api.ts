@@ -214,7 +214,15 @@ export type AgentConfigContent = {
 	greeting?: GreetingContent;
 	/** The tenant's own context variables, by name, each from one of the agent's tools. */
 	variables?: Record<string, GreetingVariable>;
+	/** An external teammate's: whether someone runs its runner, or t10 runs it in an environment. */
+	hosting?: Hosting;
 };
+
+/**
+ * Where an external teammate's runner runs: `runner`, on a machine someone runs t10-runner on (在我的机器上), or `t10`,
+ * started by t10 in the task's environment (由 t10 托管), in `class` when the stage names none, on `repository`.
+ */
+export type Hosting = { mode: "runner" | "t10"; class?: string; repository?: string };
 
 /** A greeting: off, or instructions the model writes it from, with a fixed text for when it can't. */
 export type GreetingContent = {

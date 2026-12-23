@@ -1,4 +1,5 @@
 import type { Language } from "../../lib/i18n.tsx";
+import { ApiError } from "../../lib/api.ts";
 import { type CodeEvent, type Condition, createWorkGroup, getWorkGroup, putWorkGroupMember, setCharter, setWorkflow, type StageOutputs, type WorkGroup } from "../collab/api.ts";
 import { DEFAULT_AUTONOMY } from "../collab/coordinator.ts";
 import { COORDINATOR_INSTRUCTIONS, createTeammate, finishTeammate, getIntake, listIntakeAutomations, listTeammates, newRunnerKey, putIntake, type Teammate } from "./teammates.ts";
@@ -392,13 +393,19 @@ export function runnerScript(origin: string, repository: string, runners: { name
 	return lines.join("\n");
 }
 
-/** Makes a runner key for each external teammate, revoking any it had: the keys come back this once. */
+/** Makes a runner key for each external teammate that isn't hosted by t10, revoking any it had: the keys come back this once. */
 export async function makeRunnerKeys(teammates: Teammate[]): Promise<Record<string, string>> {
 	const keys: Record<string, string> = {};
 	for (const teammate of teammates) {
 		const automation = (await listIntakeAutomations(teammate.account)).find((each) => each.target === "external");
 		if (automation === undefined) continue;
-		keys[teammate.account] = (await newRunnerKey(automation.id)).key;
+		try {
+			keys[teammate.account] = (await newRunnerKey(automation.id)).key;
+		} catch (error) {
+			// One t10 hosts runs in its tasks' environments, with no runner key.
+			if (error instanceof ApiError && error.status === 409 && error.code === "hosted") continue;
+			throw error;
+		}
 	}
 	return keys;
 }

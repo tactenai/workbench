@@ -15,6 +15,7 @@ import { PersonPicker } from "../collab/PersonPicker.tsx";
 import { TestPanel, TestPanelBoundary } from "../../skills/TestPanel.tsx";
 import "../../skills/skills.css";
 import { Customize } from "./AgentPage.tsx";
+import { HostingCard, hostingOf, RunnerMachine } from "./Hosting.tsx";
 import { listConnectors } from "../../connectors/api.ts";
 import { getAgentSettings } from "./api.ts";
 import {
@@ -328,7 +329,8 @@ export function TeammatePage() {
 					{automation?.notify_user !== undefined && automation.notify_user !== "" && <Setting title={t("Its notices go to")}>{nameOf(automation.notify_user)}</Setting>}
 				</div>
 				{!removed && <TeammateTeams account={teammate.account} />}
-				{!removed && automation?.target === "external" && <RunnerCard automation={automation.id} />}
+				{!removed && external && <HostingCard key={view.data.config.version} id={id} view={view.data} onSaved={refresh} />}
+				{!removed && automation?.target === "external" && hostingOf(view.data).mode !== "t10" && <RunnerCard automation={automation.id} />}
 				{!removed && <Customize scope={{ kind: "teammate", id, agent: teammate.agent, account: teammate.account, name: teammate.title }} testing={testing} onTest={setTesting} prepare={prepare} />}
 				{!removed && <WhoMaySend account={teammate.account} onSaved={refresh} />}
 				{/* Only tenant admins open this page, and they answer for every agent account. */}
@@ -630,6 +632,7 @@ function RunnerCard({ automation }: { automation: string }) {
 									.filter((part) => part !== "")
 									.join(" · ")}
 							</div>
+							<RunnerMachine runner={one} />
 							<div className="quiet">
 								{one.working.length === 0
 									? t("Waiting for work")

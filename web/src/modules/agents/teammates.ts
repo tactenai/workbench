@@ -89,6 +89,18 @@ export type ConnectedRunner = {
 	last_seen_at: string;
 	/** The refs of the firings it holds now. */
 	working: string[];
+	/** Its machine, as it reports itself: darwin or linux, its version, and amd64 or arm64. */
+	os?: string;
+	os_version?: string;
+	arch?: string;
+	/** Xcode's version on a Mac that has it. */
+	xcode?: string;
+	/** The environment classes it can take work for. */
+	classes?: string[];
+	/** Why it takes no work now, such as Claude Code not being signed in; empty when it's ready. */
+	not_ready?: string;
+	/** The Mac may sleep while it works, as its power settings stand. */
+	sleep_risk?: boolean;
 };
 
 /**
@@ -261,6 +273,16 @@ export const updateIntakeAutomation = (
 	change: { state?: "active" | "paused"; notify_user?: string; archive?: boolean; event_kinds?: string[]; instruction?: string },
 ) =>
 	request<IntakeAutomation>(`${automations}/${encodeURIComponent(id)}`, json("PATCH", change));
+/** A hosted teammate's secret, by name only: its value is never sent back. */
+export type TeammateSecret = { name: string; set_at: string };
+/** How control checks a secret's name. */
+export const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const MAX_SECRETS = 20;
+const secretsPath = (id: string) => `${control}/${encodeURIComponent(id)}/secrets`;
+export const listTeammateSecrets = (id: string) => request<{ secrets: TeammateSecret[] }>(secretsPath(id)).then((body) => body.secrets ?? []);
+export const setTeammateSecret = (id: string, name: string, value: string) => request<unknown>(`${secretsPath(id)}/${encodeURIComponent(name)}`, json("PUT", { value }));
+export const removeTeammateSecret = (id: string, name: string) => request<unknown>(`${secretsPath(id)}/${encodeURIComponent(name)}`, { method: "DELETE" });
+
 export const deleteIntakeAutomation = (id: string) => request<unknown>(`${automations}/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 /** An agent account as auth-server answers. */

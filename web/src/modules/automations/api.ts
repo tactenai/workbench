@@ -20,7 +20,8 @@ export type Automation = {
 export type Firing = {
 	id: string;
 	scheduled_for: string;
-	state: "claimed" | "running" | "done" | "failed" | "skipped" | "stopped";
+	/** waiting_environment: its work item's environment is queued or starting. */
+	state: "claimed" | "waiting_environment" | "running" | "done" | "failed" | "skipped" | "stopped";
 	session_id?: string;
 	problem?: string;
 	/** Who stopped a stopped one. */
@@ -29,7 +30,7 @@ export type Firing = {
 };
 
 /** A firing's state, as its owner reads it. */
-export const FIRING_LABELS: Record<Firing["state"], string> = { claimed: "Waiting", running: "Running", done: "Done", failed: "Failed", skipped: "Skipped", stopped: "Stopped" };
+export const FIRING_LABELS: Record<Firing["state"], string> = { claimed: "Waiting", waiting_environment: "Waiting for its environment", running: "Running", done: "Done", failed: "Failed", skipped: "Skipped", stopped: "Stopped" };
 
 /**
  * A run an agent teammate's automation made for one record, such as a task. `cause_firing` is the run that handed the
