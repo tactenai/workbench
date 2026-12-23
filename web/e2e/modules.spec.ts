@@ -9,6 +9,15 @@ type State = Config & { role?: "member" | "admin"; asked: string[]; configFails?
 const FACILITIES = { id: "facilities", api_version: 1, app: { url: "http://facilities.test", label: "Facilities", label_zh: "设施" } };
 const ALL = ["collab", "automations", "knowledge", FACILITIES, "agents"];
 
+/** A place in the app switcher on Workbench's name, which is opened first when there is somewhere else to go. */
+async function place(page: Page, id: string) {
+	await expect(page.getByTestId("rail-logo")).toBeVisible();
+	await expect(page.getByRole("link", { name: "Home", exact: true })).toBeVisible();
+	const switcher = page.getByTestId("app-switcher");
+	if ((await switcher.count()) > 0 && (await switcher.getAttribute("aria-expanded")) !== "true") await switcher.click();
+	return page.getByTestId(`app-${id}`);
+}
+
 async function open(page: Page, state: State, path = "/t/ten_a/") {
 	await page.clock.install();
 	// The page checks its sign-in on use; this one has none, so the check says it still holds.
@@ -194,7 +203,7 @@ test.describe("business roles", () => {
 	test("no role: no menu entry, and a direct link explains", async ({ page }) => {
 		const state: State = { asked: [], access: none };
 		await open(page, state);
-		await expect(entry(page, "Facilities")).toHaveCount(0);
+		await expect(await place(page, "facilities")).toHaveCount(0);
 		await expect(entry(page, "Knowledge")).toBeVisible();
 		expect(state.asked.filter((call) => call.includes("facilities"))).toEqual([]);
 		// The app is what says so.
@@ -205,27 +214,27 @@ test.describe("business roles", () => {
 
 	test("a role shows it", async ({ page }) => {
 		await open(page, { asked: [], access: holds });
-		await expect(entry(page, "Facilities")).toBeVisible();
+		await expect(await place(page, "facilities")).toBeVisible();
 	});
 
 	test("a tenant admin always sees it", async ({ page }) => {
 		await open(page, { role: "admin", asked: [], access: none });
-		await expect(entry(page, "Facilities")).toBeVisible();
+		await expect(await place(page, "facilities")).toBeVisible();
 	});
 
 	test("when access isn't known, the module is shown, and it refuses for itself", async ({ page }) => {
 		await open(page, { asked: [] });
-		await expect(entry(page, "Facilities")).toBeVisible();
+		await expect(await place(page, "facilities")).toBeVisible();
 	});
 
 	test("a role doesn't bring back a module that isn't deployed", async ({ page }) => {
 		await open(page, { asked: [], access: holds, modules: ["collab"] });
-		await expect(entry(page, "Facilities")).toHaveCount(0);
+		await expect(await place(page, "facilities")).toHaveCount(0);
 	});
 
 	test("no role and down: still hidden", async ({ page }) => {
 		await open(page, { asked: [], access: none, unavailable: ["facilities"], modules: ["collab"] });
-		await expect(entry(page, "Facilities")).toHaveCount(0);
+		await expect(await place(page, "facilities")).toHaveCount(0);
 	});
 
 	test("modules without roles stay with every member", async ({ page }) => {
@@ -236,10 +245,10 @@ test.describe("business roles", () => {
 	test("a role lost while the tab is open leaves the menu", async ({ page }) => {
 		const state: State = { asked: [], access: holds };
 		await open(page, state);
-		await expect(entry(page, "Facilities")).toBeVisible();
+		await expect(await place(page, "facilities")).toBeVisible();
 		state.access = none;
 		await refresh(page);
-		await expect(entry(page, "Facilities")).toHaveCount(0);
+		await expect(await place(page, "facilities")).toHaveCount(0);
 	});
 });
 
@@ -264,17 +273,17 @@ test.describe("a module with its own app", () => {
 	test("a role holder gets a link out, and Home rows from its counts", async ({ page }) => {
 		const state: State = { modules: ["collab", deals], access: { modules: ["deals"], module_admin: [] }, asked: [] };
 		await open(page, state);
-		await expect(page.getByTestId("app-deals")).toHaveAttribute("href", "http://deals.test/t/ten_a/");
+		await expect(await place(page, "deals")).toHaveAttribute("href", "http://deals.test/t/ten_a/");
 		await expect(page.getByRole("link", { name: "Deals waiting: 3" })).toHaveAttribute("href", "http://deals.test/t/ten_a/queue");
 	});
 
 	test("someone with no role sees nothing of it, and a tenant admin does", async ({ page }) => {
 		await open(page, { modules: ["collab", deals], access: { modules: [], module_admin: [] }, asked: [] });
 		await expect(page.getByTestId("nav-tasks")).toBeVisible();
-		await expect(page.getByTestId("app-deals")).toHaveCount(0);
+		await expect(await place(page, "deals")).toHaveCount(0);
 		await page.unrouteAll();
 		await open(page, { role: "admin", modules: ["collab", deals], access: { modules: [], module_admin: [] }, asked: [] });
-		await expect(page.getByTestId("app-deals")).toBeVisible();
+		await expect(await place(page, "deals")).toBeVisible();
 	});
 
 	test("an old link goes to the same place in the app", async ({ page }) => {
@@ -283,14 +292,38 @@ test.describe("a module with its own app", () => {
 		await page.waitForURL("http://deals.test/t/ten_a/records/7?x=1");
 	});
 
-	test("its entry is one line, with no sections to open under it", async ({ page }) => {
+	test("its place in the switcher is one link, with no sections under it", async ({ page }) => {
 		const withNav = { ...deals, app: { ...deals.app, nav: dealsSections.slice(0, 3) } };
 		const state: State = { modules: ["collab", withNav], access: { modules: ["deals"], module_admin: [] }, asked: [] };
 		await open(page, state);
-		await expect(page.getByTestId("app-deals")).toBeVisible();
-		await expect(page.getByTestId("app-deals-toggle")).toHaveCount(0);
-		await expect(page.getByTestId("app-deals-sections")).toHaveCount(0);
+		await expect(await place(page, "deals")).toBeVisible();
+		await expect(page.getByTestId("section-queue")).toHaveCount(0);
 		expect(state.asked).not.toContain("/api/modules/deals/me/nav");
+	});
+
+	test("the switcher on Workbench's name lists Workbench, the app, then the console, and the rail is otherwise unchanged", async ({ page }) => {
+		await page.route("http://deals.test/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>the app</h1>" }));
+		await open(page, { modules: ["collab", deals], access: { modules: ["deals"], module_admin: [] }, asked: [], console: "http://console.test" });
+		await expect(page.getByTestId("rail-apps")).toHaveCount(0);
+		await expect(page.getByRole("link", { name: "New conversation" })).toBeVisible();
+		await expect(page.locator(".search-button")).toBeVisible();
+		await expect(page.getByTestId("nav-tasks")).toBeVisible();
+		const switcher = page.getByTestId("app-switcher");
+		await expect(switcher).toHaveAccessibleName("Switch app: Workbench");
+		// Deals has unread notifications, so the closed name says another app has updates.
+		await expect(switcher.getByRole("img", { name: "Another app has updates" })).toBeVisible();
+		await switcher.focus();
+		await page.keyboard.press("Enter");
+		const menu = page.locator(".switcher-menu");
+		await expect(menu.getByRole("link")).toHaveText([/Workbench/, /Deals\s*2/, /Platform console/]);
+		await expect(menu.getByRole("link", { name: /Workbench/ })).toHaveAttribute("aria-current", "page");
+		await expect(menu.getByRole("link").first()).toBeFocused();
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+		await expect(switcher).toBeFocused();
+		await switcher.click();
+		await menu.getByRole("link", { name: /Deals/ }).click();
+		await page.waitForURL("http://deals.test/t/ten_a/");
 	});
 
 	test("the bell lists its notifications, leads where each happened, and marks them read there", async ({ page }) => {
@@ -346,14 +379,8 @@ test.describe("a module with its own app", () => {
 	test("an app that doesn't list conversations isn't asked", async ({ page }) => {
 		const state: State = { modules: ["collab", deals], access: { modules: ["deals"], module_admin: [] }, asked: [] };
 		await open(page, state);
-		await expect(page.getByTestId("app-deals")).toBeVisible();
+		await expect(await place(page, "deals")).toBeVisible();
 		expect(state.asked).not.toContain("/api/modules/deals/me/conversations");
-	});
-
-	test("an app whose manifest lists no sections has nothing to open", async ({ page }) => {
-		await open(page, { modules: ["collab", deals], access: { modules: ["deals"], module_admin: [] }, asked: [] });
-		await expect(page.getByTestId("app-deals")).toBeVisible();
-		await expect(page.getByTestId("app-deals-toggle")).toHaveCount(0);
 	});
 
 	test("a link to a module nobody knows goes Home", async ({ page }) => {
@@ -364,16 +391,16 @@ test.describe("a module with its own app", () => {
 	test("it keeps its entry through an outage, once seen", async ({ page }) => {
 		const state: State = { modules: ["collab", deals], access: { modules: ["deals"], module_admin: [] }, asked: [] };
 		await open(page, state);
-		await expect(page.getByTestId("app-deals")).toBeVisible();
+		await expect(await place(page, "deals")).toBeVisible();
 		await page.unrouteAll();
 		await open(page, { modules: ["collab"], unavailable: ["deals"], access: { modules: ["deals"], module_admin: [] }, asked: [] });
-		await expect(page.getByTestId("app-deals")).toBeVisible();
+		await expect(await place(page, "deals")).toBeVisible();
 	});
 
 	test("an address that isn't http or https gives no link", async ({ page }) => {
 		await open(page, { modules: ["collab", { ...deals, app: { ...deals.app, url: "javascript:alert(1)" } }], access: { modules: ["deals"], module_admin: [] }, asked: [] });
 		await expect(page.getByTestId("nav-tasks")).toBeVisible();
-		await expect(page.getByTestId("app-deals")).toHaveCount(0);
+		await expect(await place(page, "deals")).toHaveCount(0);
 	});
 });
 
@@ -391,15 +418,17 @@ test.describe("account menu", () => {
 		expect(new URL(href ?? "").searchParams.get("return_to")).toBe(page.url());
 	});
 
-	test("the console is a platform admin's last place in the Apps list", async ({ page }) => {
+	test("the console is a platform admin's last place in the switcher", async ({ page }) => {
 		await open(page, { asked: [], console: "http://console.test" });
-		await expect(page.getByTestId("rail-apps").locator(".nav-link").last()).toHaveText("Platform console");
-		await expect(page.getByTestId("app-console")).toHaveAttribute("href", "http://console.test");
+		await expect(await place(page, "console")).toHaveAttribute("href", "http://console.test");
+		await expect(page.locator(".switcher-menu").getByRole("link").last()).toHaveText("Platform console");
 	});
 
-	test("nobody else has the console in the Apps list", async ({ page }) => {
-		await open(page, { asked: [] });
-		await expect(page.getByTestId("app-console")).toHaveCount(0);
+	test("nobody else has the console, and with nowhere else to go the name is plain", async ({ page }) => {
+		await open(page, { asked: [], modules: ["collab"] });
+		await expect(await place(page, "console")).toHaveCount(0);
+		await expect(page.getByTestId("app-switcher")).toHaveCount(0);
+		await expect(page.getByTestId("rail-name")).toHaveText("Workbench");
 	});
 });
 

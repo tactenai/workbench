@@ -42,9 +42,9 @@ describe("a module described by its manifest", () => {
 	});
 
 	it("offers its sections only when the manifest lists some", () => {
-		expect(moduleFromManifest(manifest, "en")?.nav[0]?.Sections).toBeUndefined();
+		expect(moduleFromManifest(manifest, "en")?.nav[0]?.listsSections).toBeUndefined();
 		const nav = [{ key: "jobs", to: "jobs", label: "Jobs", label_zh: "任务", group: "daily" as const }];
-		expect(moduleFromManifest({ ...manifest, app: { ...manifest.app!, nav } }, "en")?.nav[0]?.Sections).toBeDefined();
+		expect(moduleFromManifest({ ...manifest, app: { ...manifest.app!, nav } }, "en")?.nav[0]?.listsSections).toBe(true);
 	});
 
 	it("keeps a tenant in the address it links to", () => {

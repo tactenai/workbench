@@ -1,3 +1,5 @@
+@import "./rail.css";
+
 /* The palette follows auth-server's pages, because people arrive here straight from one. */
 :root {
 	--bg: #f5f8fc;
@@ -179,13 +181,11 @@ button:disabled { opacity: 0.45; cursor: default; }
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: 0.35; } }
-@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) {
 	*, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
 /* Avatars */
-.logo { display: block; object-fit: contain; flex: none; }
 .avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 650; flex: none; line-height: 1; color: #fff; }
 .hue-0 { background: #0066e6; }
 .hue-1 { background: #0e7490; }
@@ -222,7 +222,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 .shell.collapsed .content > .page { padding-left: max(3.8rem, clamp(1rem, 3vw, 2.5rem)); }
 
 .sidebar { width: 272px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 0.55rem; padding: 0.7rem; height: 100%; }
-.brand { display: flex; align-items: center; justify-content: space-between; padding: 0.1rem 0.15rem 0.2rem; }
 .brand-link { display: flex; align-items: center; gap: 0.55rem; font-weight: 650; font-size: 0.98rem; color: var(--text); text-decoration: none; letter-spacing: -0.01em; }
 .search-button { background: var(--surface); border-color: var(--line); color: var(--muted); font-weight: 450; justify-content: flex-start; padding: 0.42rem 0.6rem; }
 .search-button:hover { border-color: var(--line-strong); color: var(--text); }
@@ -250,10 +249,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .archive-toggle svg { transition: transform 0.12s; }
 .archive-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sidebar-foot { border-top: 1px solid var(--line); padding-top: 0.5rem; }
-/* The same Apps list in every app's rail, so moving between them keeps the frame. */
-.rail-apps { border-top: 1px solid var(--line); padding-top: 0.55rem; }
 .nav-links > h2 { padding: 0 0.55rem; margin: 0.45rem 0 0.15rem; }
-.rail-apps > h2 { margin-top: 0; }
 .bell { position: relative; margin-left: auto; }
 .bell-count { position: absolute; top: -0.1rem; right: -0.2rem; background: var(--accent); color: var(--on-accent); border-radius: 999px; font-size: 0.62rem; font-weight: 650; min-width: 1rem; line-height: 1rem; padding: 0 0.25rem; text-align: center; }
 .bell-panel { width: min(340px, calc(100vw - 16px)); max-height: min(70vh, 460px); overflow-y: auto; }
@@ -262,12 +258,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 .bell-label { flex: 1; min-width: 0; }
 .bell-none { padding: 0.5rem 0.55rem 0.7rem; margin: 0; }
 .menu > .bell-read-all { border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; color: var(--muted); margin-top: 0.2rem; }
-.rail-app { display: flex; align-items: center; gap: 0.15rem; }
-.rail-app > .nav-link { flex: 1; min-width: 0; }
-.rail-toggle { flex: none; width: 1.75rem; height: 1.75rem; }
-.rail-sections { display: flex; flex-direction: column; padding-left: 1.6rem; }
-.rail-sections .nav-link { font-size: 0.86rem; padding-block: 0.3rem; }
-.rail-more { border: 0; background: none; width: 100%; color: var(--muted); font: inherit; font-size: 0.86rem; cursor: pointer; text-align: left; justify-content: flex-start; }
 /* A module's own icon from its manifest: the drawing is a mask, the colour is the text's. */
 .module-icon { display: inline-block; flex: none; background-color: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; }
 .account { width: 100%; background: none; color: var(--text); justify-content: flex-start; gap: 0.55rem; padding: 0.3rem 0.4rem; text-align: left; font-weight: 500; }
@@ -278,9 +268,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 .who { font-size: 0.9rem; font-weight: 600; }
 
 /* Menus, dialogs, notices */
-.menu { position: fixed; z-index: 40; min-width: 170px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; padding: 0.3rem; animation: rise 0.1s ease-out; }
-.menu > button, .menu > a { background: none; color: var(--text); justify-content: flex-start; font-weight: 450; padding: 0.38rem 0.55rem; border-radius: 7px; text-decoration: none; display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
-.menu > button:hover, .menu > a:hover { background: var(--hover); }
 .menu > .menu-danger { color: var(--danger); }
 .account-menu { width: 264px; }
 .account-menu label { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.3rem 0.55rem; font-size: 0.78rem; color: var(--muted); }

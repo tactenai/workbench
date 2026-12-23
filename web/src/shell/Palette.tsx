@@ -28,8 +28,8 @@ export function Palette({ onClose }: { onClose(): void }) {
 	const nav = useModuleNav();
 	const navigate = useNavigate();
 	const sessions = useSessions();
-	// The apps that list sections, read the same way as under their Apps entries.
-	const apps = nav.filter(({ entry, available }) => available && entry.href !== undefined && entry.Sections !== undefined);
+	// The apps that list sections, so another app's section is one search away.
+	const apps = nav.filter(({ entry, available }) => available && entry.href !== undefined && entry.listsSections === true);
 	const sections = useQueries({ queries: apps.map(({ module }) => navQuery(module.id, tenant)) });
 	// The kit's palette owns what's typed and asks for entries as it renders, so the record search, which is a
 	// network read, follows the last query it asked for: set after that render, it draws again once records arrive.

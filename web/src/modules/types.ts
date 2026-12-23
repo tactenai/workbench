@@ -18,8 +18,8 @@ export type ModuleNav = {
 	/** Set for a module with its own app: the entry leaves the workbench, and `to` isn't used. */
 	href?: string;
 	icon: Icon;
-	/** For a module with its own app: its sections for this person, shown under its entry when they open them. */
-	Sections?: ComponentType;
+	/** For a module with its own app: it lists sections, which search reads from its `GET /v1/me/nav`. */
+	listsSections?: boolean;
 	/** For a module with its own app: it lists this person's conversations there, shown with Workbench's own. */
 	conversations?: boolean;
 	/** Show the module's unread count beside this entry. */

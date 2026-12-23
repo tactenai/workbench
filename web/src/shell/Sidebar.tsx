@@ -9,11 +9,11 @@ import { useI18n } from "../lib/i18n.tsx";
 import { SearchButton } from "../kit/command.tsx";
 import { AccountMenu, CONSOLE_APP, Rail, type RailApp, WORKBENCH_APP } from "../kit/frame.tsx";
 import { WorkbenchBell } from "./Bell.tsx";
-import { Logo, Menu, Skeleton, useFeedback } from "../lib/ui.tsx";
+import { Menu, Skeleton, useFeedback } from "../lib/ui.tsx";
 import { type AppConversation, appHref, conversationsQuery } from "../modules/fromManifest.tsx";
 import { useAllowedAdminTabs, useModuleNav } from "../modules/index.tsx";
 import type { Icon, WorkbenchModule } from "../modules/types.ts";
-import { useNotifications } from "../modules/useNotifications.ts";
+import { useNotifications, useUnreadModules } from "../modules/useNotifications.ts";
 import { LoadMore } from "../lib/paged.tsx";
 import { displayName, useRefreshSessions, useSessions, useWorkspace } from "./workspace.ts";
 
@@ -206,6 +206,7 @@ export function Sidebar({ open, onClose, onCollapse, onSearch }: Props) {
 	const archived = useSessions(true);
 	const nav = useModuleNav();
 	const allowedAdmin = useAllowedAdminTabs();
+	const navigate = useNavigate();
 
 	// A conversation nobody sent anything to stays out, unless it's open or new, as a call that hasn't been spoken into is.
 	const opened = /\/c\/([^/]+)/.exec(useLocation().pathname)?.[1];
@@ -222,8 +223,9 @@ export function Sidebar({ open, onClose, onCollapse, onSearch }: Props) {
 			})}
 		</ul>
 	);
-	// A module with its own app is a place of its own, listed with Workbench, not one of Workbench's sections. Its own
-	// sections stay in the app, and in search, so its entry here is one line.
+	// A module with its own app is a place of its own, in the app switcher with Workbench, not one of Workbench's
+	// sections. Its own sections stay in the app, and in search.
+	const unread = useUnreadModules(nav.flatMap(({ module, entry, available }) => (available && entry.href !== undefined && entry.unread === true ? [module] : [])));
 	const apps: RailApp[] = [
 		{ id: WORKBENCH_APP, label: t("Workbench"), href: path() },
 		...nav.flatMap(({ module, entry, available }) => entry.href === undefined ? [] : [{
@@ -233,6 +235,7 @@ export function Sidebar({ open, onClose, onCollapse, onSearch }: Props) {
 			icon: entry.icon,
 			unavailable: !available,
 			badge: available && entry.unread === true ? <UnreadBadge module={module} /> : undefined,
+			unread: available && entry.unread === true && unread[module.id] === true,
 		}]),
 		...(config.console_url === undefined ? [] : [{ id: CONSOLE_APP, label: t("Platform console"), href: config.console_url }]),
 	];
@@ -247,12 +250,11 @@ export function Sidebar({ open, onClose, onCollapse, onSearch }: Props) {
 			current={{
 				id: WORKBENCH_APP,
 				label: t("Workbench"),
-				home: (
-					<Link to={path()} className="brand-link" onClick={onClose}>
-						<Logo size={26} />
-						<span>{t("Workbench")}</span>
-					</Link>
-				),
+				href: path(),
+				onHome: () => {
+					onClose();
+					navigate(path());
+				},
 			}}
 			bell={<WorkbenchBell />}
 			top={

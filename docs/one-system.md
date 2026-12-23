@@ -10,6 +10,8 @@ summary: "Workbench and business apps as one system: the shared frame every t10 
 
 Nov 7, 2026 · Status: steps 1 and 2 built and merged to `main` on Nov 8 (workbench, workspace, t10-property, t10-modkit), with one sign-out (`feat/one-sign-out`) merged in each app first. Steps 3 to 5 built on Nov 8. All of it runs on the local cluster's t10 namespace. Reviews the move between `workbench` and business apps such as `t10-property`, and proposes one frame that every t10 web app draws from shared data, with no business module named in `workbench`'s code.
 
+Dec 22, 2026: the Apps list moved into an app switcher (`unify-app-switcher`). The rail's top is drawn by the frame in every app: the t10 logo, from `t10-modkit`, linking to the app's home, then the app's name, which opens a menu of the same places the Apps list held, in the same order, with their icons, badges and unavailable marks. A dot on the closed name says another app has something unread. With nowhere else to go, the name is plain. The Apps block, and the fold that listed another app's sections under its entry, are gone. Those sections stay one search (⌘K) away in Workbench. Below the name, each app's rail is as it was. The sketch and steps below are the design as built before that.
+
 Nov 28, 2026: property left the t10 workspace for a project of its own, made from t10-template, which runs Workbench beside it. It stays the worked example of a module with its own app below; nothing in Workbench names it.
 
 ## Summary

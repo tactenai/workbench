@@ -11,16 +11,19 @@ value, next to Chinese punctuation, or where the template has a space already, s
 spaces written around a name. Its test is `testdata/web/spacing.test.ts`, in `make test-web`.
 
 `frame.tsx` is the frame every app draws: `Frame` (a hideable rail, a drawer on a phone),
-`Rail` (the app's own sections, then the same Apps list everywhere) and `AccountMenu`
-(workspaces, Account, the app's own settings, one Sign out, in that order in
-every app; Account comes from the auth service's homes and tells the account page where to come
-back to). The platform console is a place: the last entry in a platform admin's Apps list
-(`CONSOLE_APP`). Pages drawn on the server, such as the console and the account page, draw the same
-frame from the Go package `frame` in this repo. The Apps list is data, from manifests or the
-auth service's homes, so no app names another in its code. Its strings, such as "Apps",
-"Account" and "Sign out", go in each app's catalog. An app's sections are data too: a
-`NavSection` list from its `GET /v1/me/nav`, put in order by `groupSections`. An Apps entry
-with `Sections` opens them under it, and `SectionLinks` draws another app's as links.
+`Rail` and `AccountMenu` (workspaces, Account, the app's own settings, one Sign out, in that
+order in every app; Account comes from the auth service's homes and tells the account page
+where to come back to). The rail's top is the frame's own: the logo (`ui.tsx`'s `Logo`, from
+this kit's `logo.png`), linking to the app's home, then the app's name, which opens the app
+switcher, a menu of the same places in every app. Below it come the app's own top actions,
+sections and list. Moving between apps changes the name and the page, and nothing else in
+the frame. The platform console is a place: the last entry in a platform admin's switcher
+(`CONSOLE_APP`). Pages drawn on the server, such as the console and the account page, draw
+the same frame from the Go package `frame` in this repo. The places are data, from manifests
+or the auth service's homes, so no app names another in its code. Its strings, such as
+"Switch app", "Another app has updates", "{name} home", "Account" and "Sign out", go in each app's catalog.
+An app's sections are data too: a `NavSection` list from its `GET /v1/me/nav`, put in order
+by `groupSections`.
 
 `command.tsx` is search and notifications in the same frame: `Palette` (⌘K, from
 `useSearchShortcut` or `SearchButton`) shows what each app says it can reach, and `Bell`

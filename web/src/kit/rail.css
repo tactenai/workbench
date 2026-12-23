@@ -1,0 +1,26 @@
+/* The rail's top and its menus, the same in every t10 web app: the React kit imports this
+   file from app.css, and the frame package of pages drawn on the server carries a copy
+   (frame/rail.css, which a test there holds equal to this one). Change it here and run the
+   workspace's scripts/sync-modkit.sh. Each side adds only what its markup needs (a <details>
+   on the server, a placed panel in React), never a second look. */
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+.logo { display: block; object-fit: contain; flex: none; }
+
+/* The logo, then the app's name, which opens the app switcher. */
+.brand { display: flex; align-items: center; justify-content: space-between; gap: 0.2rem; padding: 0.1rem 0.15rem 0.2rem; }
+.brand-logo { display: flex; flex: none; margin-right: 0.15rem; border-radius: 6px; }
+.switcher { font: inherit; line-height: 1.4; border: 1px solid transparent; cursor: pointer; position: relative; display: flex; align-items: center; gap: 0.25rem; min-width: 0; max-width: 100%; margin-right: auto; padding: 0.15rem 0.35rem; border-radius: 8px; background: none; color: var(--text); font-weight: 650; font-size: 0.98rem; letter-spacing: -0.01em; }
+.switcher:hover, .switcher[aria-expanded="true"] { background: var(--hover, var(--sunken)); }
+.switcher.plain:hover { background: none; }
+.switcher > svg { flex: none; color: var(--muted); }
+.switcher-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.switcher-dot { position: absolute; top: 0.2rem; right: 0.05rem; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
+.switcher-menu { width: 248px; }
+.switcher-menu > a[aria-current] { color: var(--accent); }
+.switcher-menu > a.unavailable { color: var(--muted); }
+.switcher-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher-menu .badge { margin-left: auto; }
+
+.menu { position: fixed; z-index: 40; min-width: 170px; background: var(--surface, var(--panel)); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; padding: 0.3rem; animation: rise 0.1s ease-out; }
+.menu > button, .menu > a { background: none; color: var(--text); justify-content: flex-start; font-weight: 450; padding: 0.38rem 0.55rem; border-radius: 7px; text-decoration: none; display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
+.menu > button:hover, .menu > a:hover { background: var(--hover, var(--sunken)); }

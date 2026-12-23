@@ -3,7 +3,7 @@ import { AppWindow } from "lucide-react";
 import { request } from "../lib/api.ts";
 import type { Language } from "../lib/i18n.tsx";
 import { useWorkspace } from "../shell/workspace.ts";
-import { maskIcon, type NavSection, SectionLinks } from "../kit/frame.tsx";
+import { maskIcon, type NavSection } from "../kit/frame.tsx";
 import type { Icon, WorkbenchModule } from "./types.ts";
 
 /** A label in each language a module answers in, because the shell's catalog doesn't hold a module it doesn't ship. */
@@ -120,31 +120,17 @@ export function navQuery(module: string, tenant: string) {
 	};
 }
 
-function sectionsFor(manifest: ModuleManifest, url: string) {
-	if ((manifest.app?.nav ?? []).length === 0) return undefined;
-	return function AppSections() {
-		const { tenant } = useWorkspace();
-		const nav = useQuery(navQuery(manifest.id, tenant));
-		// The same read as Home's rows, so opening the sections costs no second one.
-		const attention = useQuery({ queryKey: [manifest.id, tenant, "attention"], queryFn: () => request<Record<string, number>>(`/api/modules/${manifest.id}/attention`), retry: false });
-		// Refused or down: the entry above still opens the app, which says why.
-		if (nav.data === undefined) return null;
-		return <SectionLinks sections={nav.data} href={(to) => appHref(url, tenant, to)} counts={attention.data} />;
-	};
-}
-
 /** The shell's view of a module with its own app, built from what the module says about itself. */
 export function moduleFromManifest(manifest: ModuleManifest, language: Language): WorkbenchModule | undefined {
 	const url = appUrl(manifest);
 	if (url === undefined || manifest.app === undefined) return undefined;
 	const HomeRows = rowsFor(manifest, url, language);
-	const Sections = sectionsFor(manifest, url);
 	return {
 		id: manifest.id,
 		apiVersion: manifest.api_version,
 		...(manifest.app.access === "member" ? {} : { access: "role" as const }),
 		routes: [],
-		nav: [{ key: manifest.id, label: say(manifest.app, language), to: "", href: url, icon: iconOf(manifest.app), unread: true, ...(Sections === undefined ? {} : { Sections }), ...(manifest.features?.includes("conversations") === true ? { conversations: true } : {}) }],
+		nav: [{ key: manifest.id, label: say(manifest.app, language), to: "", href: url, icon: iconOf(manifest.app), unread: true, ...((manifest.app.nav ?? []).length > 0 ? { listsSections: true } : {}), ...(manifest.features?.includes("conversations") === true ? { conversations: true } : {}) }],
 		eventLabel: (kind) => {
 			// `work_order.*` covers a family of kinds with one meaning.
 			const event = manifest.events?.[kind] ?? manifest.events?.[`${kind.split(".")[0]}.*`];

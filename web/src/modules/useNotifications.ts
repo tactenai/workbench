@@ -1,4 +1,4 @@
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { postJSON, request } from "../lib/api.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { load, save } from "../lib/storage.ts";
@@ -73,6 +73,15 @@ export function useNotifications(module: WorkbenchModule) {
 	const client = useQueryClient();
 	const query = useQuery(notificationsQuery(module, tenant, t, client));
 	return { items: query.data ?? [] };
+}
+
+/** Which of these modules have something unread, by ID: the same reads as their badges, so nothing is fetched twice. */
+export function useUnreadModules(modules: WorkbenchModule[]): Record<string, boolean> {
+	const { t } = useI18n();
+	const { tenant } = useWorkspace();
+	const client = useQueryClient();
+	const lists = useQueries({ queries: modules.map((module) => notificationsQuery(module, tenant, t, client)) });
+	return Object.fromEntries(modules.map((module, index) => [module.id, (lists[index]?.data?.length ?? 0) > 0]));
 }
 
 function mayNotify(): boolean {

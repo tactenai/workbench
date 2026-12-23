@@ -3,6 +3,7 @@ import { Component, createContext, type ErrorInfo, type KeyboardEvent, type Reac
 import { createPortal } from "react-dom";
 import { navigateOptions } from "./layout.ts";
 import { useI18n } from "./i18n.tsx";
+import logo from "./logo.png";
 
 const TOAST_MS = 5000;
 const COPIED_MS = 1500;
@@ -12,7 +13,7 @@ let rootWasInert = false;
 const FOCUSABLE = "input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], summary, [tabindex='0']";
 
 export function Logo({ size = 28 }: { size?: number }) {
-	return <img className="logo" src="/logo.png" alt="t10" width={size} height={size} aria-hidden="true" />;
+	return <img className="logo" src={logo} alt="t10" width={size} height={size} aria-hidden="true" />;
 }
 
 /** Colour follows the name, so a person looks the same everywhere. */
@@ -128,10 +129,20 @@ export function Dialog({ label, onClose, wide, children, className, backdropClas
 	);
 }
 
-type MenuProps = { label: string; trigger: ReactNode; triggerClass?: string; onOpen?: () => void; panelClass?: string; children(close: () => void): ReactNode };
+type MenuProps = {
+	label: string;
+	trigger: ReactNode;
+	triggerClass?: string;
+	/** Shown on hover, such as a name the trigger cuts short. */
+	title?: string;
+	testId?: string;
+	onOpen?: () => void;
+	panelClass?: string;
+	children(close: () => void): ReactNode;
+};
 
 /** Drawn on the body, so a scrolling list can't clip it, and a sidebar's transform can't move it. */
-export function Menu({ label, trigger, triggerClass, onOpen, panelClass = "", children }: MenuProps) {
+export function Menu({ label, trigger, triggerClass, title, testId, onOpen, panelClass = "", children }: MenuProps) {
 	const button = useRef<HTMLButtonElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
 	const [open, setOpen] = useState(false);
@@ -187,6 +198,8 @@ export function Menu({ label, trigger, triggerClass, onOpen, panelClass = "", ch
 				ref={button}
 				type="button"
 				className={triggerClass}
+				title={title}
+				data-testid={testId}
 				aria-label={label}
 				aria-haspopup="true"
 				aria-expanded={open}

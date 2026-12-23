@@ -1,16 +1,16 @@
-import { AppWindow, Building2, Check, ChevronDown, ChevronRight, ChevronsUpDown, LayoutGrid, LogOut, MonitorCog, PanelLeftClose, PanelLeftOpen, UserRound } from "lucide-react";
-import { type ComponentType, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { AppWindow, Building2, Check, ChevronDown, ChevronsUpDown, LayoutGrid, LogOut, MonitorCog, PanelLeftClose, PanelLeftOpen, UserRound } from "lucide-react";
+import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n.tsx";
 import { useMedia } from "./layout.ts";
 import { load, save } from "./storage.ts";
-import { Avatar, Dialog, Menu, useFeedback } from "./ui.tsx";
+import { Avatar, Dialog, Logo, Menu, useFeedback } from "./ui.tsx";
 
 /** Lucide's icons fit this, and so does an icon drawn from a module's manifest. */
 export type Icon = ComponentType<{ size?: number | string; "aria-hidden"?: boolean | "true" | "false" }>;
 
 /**
- * A place in the Apps list. Every app shows the same list, Workbench first, so a person finds the same places wherever
- * they are. It comes from data, never from an app's code: a manifest, or the auth service's list of homes.
+ * A place in the app switcher. Every app shows the same list, Workbench first, so a person finds the same places
+ * wherever they are. It comes from data, never from an app's code: a manifest, or the auth service's list of homes.
  */
 export type RailApp = {
 	id: string;
@@ -18,9 +18,9 @@ export type RailApp = {
 	href: string;
 	icon?: Icon;
 	badge?: ReactNode;
+	/** Set beside a badge with a count, so the closed switcher shows a dot for it. */
+	unread?: boolean;
 	unavailable?: boolean;
-	/** The app's sections for this person, read only once they open them under its entry. */
-	Sections?: ComponentType;
 };
 
 export type NavGroup = "daily" | "records" | "setup";
@@ -46,36 +46,8 @@ export function sectionCount(section: { keys?: string[] }, counts: Record<string
 	return (section.keys ?? []).reduce((sum, key) => sum + (counts?.[key] ?? 0), 0);
 }
 
-/** Another app's sections under its entry in the Apps list: daily work, then the rest behind More. Plain links, since each app is its own site. */
-export function SectionLinks({ sections, href, counts }: { sections: NavSection[]; href(to: string): string; counts?: Record<string, number> }) {
-	const { t, language } = useI18n();
-	const [more, setMore] = useState(false);
-	const daily = sections.filter((section) => section.group === "daily");
-	const rest = sections.filter((section) => section.group !== "daily");
-	const link = (section: NavSection) => {
-		const count = sectionCount(section, counts);
-		return (
-			<a key={section.key} className="nav-link" href={href(section.to)} data-testid={`section-${section.key}`}>
-				{language === "zh" ? section.label_zh : section.label}
-				{count > 0 && <span className="badge">{count}</span>}
-			</a>
-		);
-	};
-	return (
-		<>
-			{daily.map(link)}
-			{more && rest.map(link)}
-			{rest.length > 0 && (
-				<button type="button" className="nav-link rail-more" aria-expanded={more} onClick={() => setMore(!more)}>
-					{t(more ? "Show fewer" : "More")}
-				</button>
-			)}
-		</>
-	);
-}
-
 export const WORKBENCH_APP = "workbench";
-/** The platform console, last in a platform admin's Apps list, from the auth service's homes. */
+/** The platform console, last in a platform admin's switcher, from the auth service's homes. */
 export const CONSOLE_APP = "console";
 
 /** The account page, told which page to come back to, so it can offer a way back here. */
@@ -97,7 +69,7 @@ export function maskIcon(svg: string): Icon {
 	};
 }
 
-/** The places a page that refuses someone offers instead: every other app in their Apps list, Workbench first. */
+/** The places a page that refuses someone offers instead: every other app in their switcher, Workbench first. */
 export function OtherPlaces({ current, apps }: { current: string; apps: RailApp[] }) {
 	const { t } = useI18n();
 	return (
@@ -114,36 +86,99 @@ export function OtherPlaces({ current, apps }: { current: string; apps: RailApp[
 }
 
 type RailProps = {
-	/** The app this rail is in: its ID in `apps`, its name and its home. */
-	current: { id: string; label: string; home: ReactNode };
+	/**
+	 * The app this rail is in: its ID in `apps`, its name and its home. The frame draws the logo, linking home, and the
+	 * name, which opens the switcher; an app gives no markup of its own, so every app's top looks the same. `onHome`
+	 * takes a plain click on the logo, for an app that moves between its pages without loading one.
+	 */
+	current: { id: string; label: string; href: string; onHome?(): void };
 	/** What the app puts above its sections, such as New conversation and Search. */
 	top?: ReactNode;
 	/** Beside the app's name: the notifications bell. */
 	bell?: ReactNode;
 	/** The app's own sections, as `nav-link`s. */
 	sections: ReactNode;
+	/** Every place in the switcher, this one included. */
 	apps: RailApp[];
-	/** Under the Apps list and growing, such as Workbench's conversations. */
+	/** Under the sections and growing, such as Workbench's conversations. */
 	children?: ReactNode;
 	account: ReactNode;
 	open?: boolean;
 	onCollapse(): void;
 };
 
-/** The left rail every t10 web app draws, so moving between apps changes the page and not the frame. */
+const placeIcon = (app: RailApp): Icon => app.icon ?? (app.id === WORKBENCH_APP ? LayoutGrid : app.id === CONSOLE_APP ? MonitorCog : AppWindow);
+
+/**
+ * The app's name, which opens a menu of every place when there's somewhere else to go, so no page is a dead end. A
+ * dot on the closed name says another place has something unread.
+ */
+function AppSwitcher({ current, apps }: { current: RailProps["current"]; apps: RailApp[] }) {
+	const { t } = useI18n();
+	const name = <span className="switcher-name">{current.label}</span>;
+	if (!apps.some((app) => app.id !== current.id)) {
+		return (
+			<span className="switcher plain" title={current.label} data-testid="rail-name">
+				{name}
+			</span>
+		);
+	}
+	const waiting = apps.some((app) => app.id !== current.id && app.unavailable !== true && app.unread === true);
+	return (
+		<Menu
+			label={`${t("Switch app")}: ${current.label}`}
+			title={current.label}
+			triggerClass="switcher"
+			panelClass="switcher-menu"
+			testId="app-switcher"
+			trigger={
+				<>
+					{name}
+					<ChevronDown size={15} aria-hidden="true" />
+					{waiting && <span className="switcher-dot" role="img" aria-label={t("Another app has updates")} />}
+				</>
+			}
+		>
+			{(close) =>
+				apps.map((app) => {
+					const AppIcon = placeIcon(app);
+					const here = app.id === current.id;
+					return (
+						<a key={app.id} className={app.unavailable === true ? "unavailable" : undefined} href={app.href} aria-current={here ? "page" : undefined} data-testid={`app-${app.id}`} onClick={here ? close : undefined}>
+							<AppIcon size={16} aria-hidden="true" />
+							<span className="switcher-label">{app.label}</span>
+							{here ? <Check size={15} aria-hidden="true" /> : app.badge}
+						</a>
+					);
+				})
+			}
+		</Menu>
+	);
+}
+
+/** A plain click, which the app may take itself; one meant for a new tab or window stays the browser's. */
+const plainClick = (event: MouseEvent) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
+/** The left rail every t10 web app draws, so moving between apps changes the name and the page, and not the frame. */
 export function Rail({ current, top, bell, sections, apps, children, account, open = false, onCollapse }: RailProps) {
 	const { t } = useI18n();
-	// Which apps' sections are open, kept per browser so the rail looks the same after a move between apps.
-	const [opened, setOpened] = useState(() => (load("rail-open") ?? "").split(",").filter(Boolean));
-	const toggle = (id: string) => {
-		const next = opened.includes(id) ? opened.filter((other) => other !== id) : [...opened, id];
-		setOpened(next);
-		save("rail-open", next.join(","));
-	};
 	return (
 		<nav className={open ? "sidebar open" : "sidebar"} aria-label={current.label}>
 			<div className="brand">
-				{current.home}
+				<a
+					className="brand-logo"
+					href={current.href}
+					aria-label={t("{name} home", { name: current.label })}
+					data-testid="rail-logo"
+					onClick={(event) => {
+						if (current.onHome === undefined || !plainClick(event)) return;
+						event.preventDefault();
+						current.onHome();
+					}}
+				>
+					<Logo size={26} />
+				</a>
+				<AppSwitcher current={current} apps={apps} />
 				{bell}
 				<button type="button" className="icon-button" aria-label={t("Hide sidebar")} onClick={onCollapse}>
 					<PanelLeftClose size={17} aria-hidden="true" />
@@ -151,39 +186,6 @@ export function Rail({ current, top, bell, sections, apps, children, account, op
 			</div>
 			{top}
 			<div className="nav-links">{sections}</div>
-			{/* Shown whenever there's somewhere else to go, even from an app this person has no role in, so no page is a dead end. */}
-			{apps.some((app) => app.id !== current.id) && (
-				<div className="nav-links rail-apps" data-testid="rail-apps">
-					<h2>{t("Apps")}</h2>
-					{apps.map((app) => {
-						const AppIcon = app.icon ?? (app.id === WORKBENCH_APP ? LayoutGrid : app.id === CONSOLE_APP ? MonitorCog : AppWindow);
-						const here = app.id === current.id;
-						const expandable = app.Sections !== undefined && !here && app.unavailable !== true;
-						const expanded = expandable && opened.includes(app.id);
-						return (
-							<Fragment key={app.id}>
-								<div className="rail-app">
-									<a className={["nav-link", here ? "active" : "", app.unavailable === true ? "unavailable" : ""].join(" ").trim()} href={app.href} aria-current={here ? "page" : undefined} data-testid={`app-${app.id}`}>
-										<AppIcon size={16} aria-hidden="true" />
-										{app.label}
-										{!here && app.badge}
-									</a>
-									{expandable && (
-										<button type="button" className="icon-button rail-toggle" aria-expanded={expanded} aria-label={t(expanded ? "Hide {name}'s sections" : "Show {name}'s sections", { name: app.label })} data-testid={`app-${app.id}-toggle`} onClick={() => toggle(app.id)}>
-											{expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
-										</button>
-									)}
-								</div>
-								{expanded && app.Sections !== undefined && (
-									<div className="rail-sections" data-testid={`app-${app.id}-sections`}>
-										<app.Sections />
-									</div>
-								)}
-							</Fragment>
-						);
-					})}
-				</div>
-			)}
 			<div className="session-scroll">{children}</div>
 			<footer className="sidebar-foot">{account}</footer>
 		</nav>
@@ -206,7 +208,7 @@ type AccountMenuProps = {
 /**
  * The same account menu in every app, in the same order: workspaces, Account, the app's own settings, and one Sign
  * out. Who a person is, and their language and theme, live on the account page, never in an app. The platform console is a
- * place, so it's in the Apps list.
+ * place, so it's in the app switcher.
  */
 export function AccountMenu({ name, tenant, tenants, onSwitch, signOut, accountUrl, children }: AccountMenuProps) {
 	const { t, describe } = useI18n();
