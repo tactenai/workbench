@@ -55,7 +55,10 @@ type Proxy struct {
 	auth    *url.URL
 	// Tools is the tool gateway, which external teammates' runners reach
 	// through Runner. Nil turns that off.
-	Tools  *url.URL
+	Tools *url.URL
+	// LLM is the model gateway, which hosted runners' coding agents reach
+	// through RunnerLLM. Nil turns that off.
+	LLM    *url.URL
 	rp     *httputil.ReverseProxy
 	client *http.Client
 }

@@ -16,8 +16,13 @@ import (
 // firing's token, passes through unchanged, and the service behind checks it.
 // See t10-agent-control's docs/external-teammates.md.
 
-// runnerRoutes are the first parts of t10-automations' runner routes.
-var runnerRoutes = []string{"lease", "firings", "disconnect"}
+// runnerRoutes are the first parts of t10-automations' runner routes, by
+// method: a runner posts its leases and firings, and reads the deployment's
+// environment classes, whose checks it runs to say which it can take.
+var runnerRoutes = map[string][]string{
+	http.MethodPost: {"lease", "firings", "disconnect"},
+	http.MethodGet:  {"classes"},
+}
 
 // runnerForwarded is what a runner may pass on: an MCP client's headers too.
 var runnerForwarded = []string{"Accept", "Content-Type", "Last-Event-Id", "Mcp-Session-Id", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name"}
@@ -32,7 +37,7 @@ func (p *Proxy) Runner(w http.ResponseWriter, r *http.Request, path string) {
 	first, _, _ := strings.Cut(path, "/")
 	modules := p.moduleList()
 	i := slices.IndexFunc(modules, func(m config.Agent) bool { return m.Name == "automations" })
-	if i < 0 || !slices.Contains(runnerRoutes, first) || slices.Contains(strings.Split(path, "/"), "..") {
+	if i < 0 || !slices.Contains(runnerRoutes[r.Method], first) || slices.Contains(strings.Split(path, "/"), "..") {
 		WriteError(w, http.StatusNotFound, "not_found", "no such route")
 		return
 	}
@@ -47,6 +52,49 @@ func (p *Proxy) RunnerMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.forwardRunner(w, r, p.Tools.JoinPath("mcp", "collab"))
+}
+
+// runnerLLM are the model gateway's Anthropic Messages routes a hosted
+// runner's coding agent calls, under /runner/llm/.
+var runnerLLM = []string{"v1/messages", "v1/messages/count_tokens"}
+
+// llmForwarded is what a coding agent's model calls may pass on: Anthropic's
+// own headers, besides the body's type.
+var llmForwarded = []string{"Accept", "Content-Type", "Anthropic-Version", "Anthropic-Beta"}
+
+// RunnerLLM passes a hosted runner's model call, with its firing's tool
+// token, to the model gateway's Anthropic Messages endpoint, mapping
+// /runner/llm/v1/messages to /v1/messages. Claude Code sends the token an
+// apiKeyHelper prints as x-api-key or as a bearer token; either goes on as
+// the bearer token, so the tenant's model keys are used and the call is
+// counted under the teammate.
+func (p *Proxy) RunnerLLM(w http.ResponseWriter, r *http.Request, path string) {
+	if p.LLM == nil {
+		WriteError(w, http.StatusNotFound, "not_found", "hosted runners' model calls aren't set up here")
+		return
+	}
+	if r.Method != http.MethodPost || !slices.Contains(runnerLLM, path) {
+		WriteError(w, http.StatusNotFound, "not_found", "no such route")
+		return
+	}
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || strings.TrimSpace(token) == "" {
+		token = r.Header.Get("X-Api-Key")
+	}
+	if strings.TrimSpace(token) == "" {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		WriteError(w, http.StatusUnauthorized, "unauthorized", "a firing's token is required")
+		return
+	}
+	headers := http.Header{}
+	for name, values := range r.Header {
+		if slices.Contains(llmForwarded, name) {
+			headers[name] = values
+		}
+	}
+	headers.Set(clientHeader, "t10-runner")
+	telemetry.Inject(r.Context(), headers)
+	p.forward(w, r, p.LLM.JoinPath(path), headers, token)
 }
 
 // runnerRoute is one route behind the runner door, by method and path parts, where
