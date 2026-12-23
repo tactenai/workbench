@@ -1,4 +1,4 @@
-import { AlertCircle, Bot, Check, CircleDot, FastForward, Flag, Link2, Plus, Undo2, Unplug } from "lucide-react";
+import { AlertCircle, Bot, Check, CircleDot, FastForward, Flag, Link2, Plus, Server, Undo2, Unplug } from "lucide-react";
 import { type CSSProperties, type DragEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar } from "../../lib/ui.tsx";
@@ -18,6 +18,8 @@ export type FlowStage = {
 	guide?: string;
 	skip_when?: string;
 	next?: Way[];
+	/** The environment class its work runs in (运行环境). */
+	environment?: string;
 	outputs: { title: string; kind: OutputKind; required: boolean }[];
 	/** The outputs' keys, which a checked way's condition names. */
 	keys?: { key: string; title: string }[];
@@ -31,6 +33,7 @@ export const flowOf = (stages: Stage[]): FlowStage[] =>
 		on_changes: stage.on_changes,
 		guide: stage.guide,
 		skip_when: stage.skip_when,
+		...(stage.environment === undefined || stage.environment === "" ? {} : { environment: stage.environment }),
 		...(stage.next === undefined || stage.next.length === 0 ? {} : { next: stage.next }),
 		keys: (stage.outputs?.order ?? []).map((key) => ({ key, title: stage.outputs?.properties[key]?.title ?? key })),
 		outputs: (stage.outputs?.order ?? []).flatMap((key) => {
@@ -41,9 +44,10 @@ export const flowOf = (stages: Stage[]): FlowStage[] =>
 		}),
 	}));
 
-export const flowOfDrafts = (stages: { id: string; name: string; holders: string[]; on_changes: string; guide: string; skip_when: string; next: Way[]; outputs: OutputDraft[] }[]): FlowStage[] =>
+export const flowOfDrafts = (stages: { id: string; name: string; holders: string[]; on_changes: string; guide: string; skip_when: string; next: Way[]; outputs: OutputDraft[]; environment?: string }[]): FlowStage[] =>
 	stages.map((stage) => ({
 		...stage,
+		environment: stage.environment === "" ? undefined : stage.environment,
 		on_changes: stage.on_changes === "" ? undefined : stage.on_changes,
 		next: stage.next.filter((way) => way.stage !== ""),
 		outputs: stage.outputs.filter((output) => output.title.trim() !== "").map((output) => ({ title: output.title.trim(), kind: output.kind, required: output.required })),
@@ -227,6 +231,12 @@ export function FlowDiagram({
 								</span>
 							)}
 							{compact !== true && stage.guide !== undefined && stage.guide !== "" && <span className="flow-guide">{stage.guide}</span>}
+							{stage.environment !== undefined && (
+								<span className="flow-environment" data-testid="stage-environment">
+									<Server size={11} aria-hidden="true" />
+									{t("Environment: {class}", { class: stage.environment })}
+								</span>
+							)}
 							{index > 0 && stage.skip_when !== undefined && stage.skip_when !== "" && (
 								<span className="flow-skip" title={t("May be skipped when: {when}", { when: stage.skip_when })}>
 									<FastForward size={11} aria-hidden="true" />
