@@ -20,6 +20,7 @@ import { TaskStatus } from "./TaskStatus.tsx";
 import { usePeople } from "./usePeople.ts";
 import { TaskQuestions, useHandoffs, useQuestions } from "./Questions.tsx";
 import { TaskActivity } from "./TaskActivity.tsx";
+import { TaskEnvironments } from "./Environments.tsx";
 import { TaskDescription } from "./TaskDescription.tsx";
 import { stageActors } from "./activity.ts";
 import { TaskWorkflow } from "./Workflow.tsx";
@@ -80,7 +81,7 @@ export function TaskPage() {
 function TaskEditor({ item }: { item: Item }) {
 	const { t, describe } = useI18n();
 	const { confirm, toast } = useFeedback();
-	const { me, tenant, agent, profile, path } = useWorkspace();
+	const { me, tenant, agent, profile, path, isAdmin } = useWorkspace();
 	const navigate = useNavigate();
 	const client = useQueryClient();
 	const refreshSessions = useRefreshSessions();
@@ -392,6 +393,7 @@ function TaskEditor({ item }: { item: Item }) {
 					</div>
 					<TaskLinks item={item} canEdit={can.edit} />
 					<TaskFiles item={item} canEdit={can.edit} me={me.user_id} />
+					<TaskEnvironments item={item.id} mayRelease={isOwner || isAdmin || list.data?.members?.some((member) => member.user_id === me.user_id && member.role === "owner") === true} />
 					<AgentRuns item={item.id} />
 					{(can.send || can.delete || (onStage && can.cancel)) && (
 						<div className="side-actions">

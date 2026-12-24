@@ -91,6 +91,11 @@ func run() error {
 			return err
 		}
 	}
+	if cfg.LLMURL != "" {
+		if upstream.LLM, err = url.Parse(cfg.LLMURL); err != nil {
+			return err
+		}
+	}
 	if cfg.ModulesDir != "" {
 		go watchModules(ctx, cfg, upstream)
 	}

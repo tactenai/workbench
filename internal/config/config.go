@@ -57,6 +57,10 @@ type Config struct {
 	// ToolsURL is TOOLS_URL, the tool gateway, where external agent teammates'
 	// runners reach t10's tools through this service. Empty turns that off.
 	ToolsURL string
+	// LLMURL is LLM_URL, the model gateway (ai-gateway-llm), where hosted
+	// runners' coding agents make model calls through this service at
+	// /runner/llm. Empty turns that off.
+	LLMURL string
 	// OTLPEndpoint is an OTLP/HTTP URL, such as http://collector:4318. Empty turns telemetry off.
 	OTLPEndpoint string
 }
@@ -76,6 +80,7 @@ func Load(getenv func(string) string) (Config, error) {
 		ModulesDir:    getenv("MODULES_DIR"),
 		OTLPEndpoint:  getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		ToolsURL:      strings.TrimRight(getenv("TOOLS_URL"), "/"),
+		LLMURL:        strings.TrimRight(getenv("LLM_URL"), "/"),
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = ":8083"
@@ -123,6 +128,11 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.ToolsURL != "" {
 		if _, err := baseURL(cfg.ToolsURL); err != nil {
 			return Config{}, fmt.Errorf("TOOLS_URL: %w", err)
+		}
+	}
+	if cfg.LLMURL != "" {
+		if _, err := baseURL(cfg.LLMURL); err != nil {
+			return Config{}, fmt.Errorf("LLM_URL: %w", err)
 		}
 	}
 	// A bad entry at startup is a deploy mistake to fix, as in MODULE_URLS.

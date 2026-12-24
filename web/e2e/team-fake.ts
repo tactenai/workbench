@@ -28,6 +28,7 @@ type Stage = {
 	pass_if?: Condition[];
 	skip_by?: string;
 	code_events?: string[];
+	environment?: string;
 };
 type CodeHook = { id: string; work_group_id: string; provider: "github"; name: string; path: string; created_by: string; created_at: string; deliveries: { id: string; event: string; pull_url?: string; outcome: string; items: string[]; at: string }[] };
 type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; lead_kind?: "person" | "agent"; escalate_to?: string; autonomy?: number; auto_start: boolean; updated_by: string; updated_at: string };
@@ -80,6 +81,14 @@ export class World {
 		{ name: "assistant", title: "Assistant", enabled: true, teammates: true },
 		{ name: "coder", title: "Coder", enabled: true, teammates: true, external: true },
 	];
+	/** t10-sandbox's environment classes, and each item's environments, as collab passes them on. */
+	classes: { name: string; system: string; hosts: number }[] = [];
+	environments: Record<string, { lease: string; class: string; state: string; host?: string; position?: number; created: string; ends_at?: string }[]> = {};
+	/** Each teammate's published config content, and its secrets by name. */
+	teammateConfig: Record<string, { version: number; content: Record<string, unknown> }> = {};
+	secrets: Record<string, { name: string; set_at: string }[]> = {};
+	/** What a runner reports about its machine, by automation. */
+	runnerInfo: Record<string, Record<string, unknown>[]> = {};
 	/** The next call to a route, by `METHOD pathname-suffix`, fails with 503. */
 	failNext = new Set<string>();
 	/** Every write, for a test to read. */
@@ -342,8 +351,32 @@ function handle(route: Route, w: World) {
 			Object.assign(t, body);
 			return json(t);
 		}
-		return json({ teammate: t, config: { version: 1, content: {} }, models: [], keep_tools: [] });
+		return json({ teammate: t, config: w.teammateConfig[t.id] ?? { version: 1, content: {} }, models: [], keep_tools: [] });
 	}
+	const teammateConfig = /^\/api\/modules\/agents\/admin\/teammates\/([^/]+)\/config$/.exec(path);
+	if (teammateConfig !== null && method === "PUT") {
+		const t = w.teammates.find((each) => each.id === teammateConfig[1]);
+		const current = w.teammateConfig[teammateConfig[1] as string] ?? { version: 1, content: {} };
+		if (t === undefined) return error(404, "not_found");
+		if (body?.version !== current.version) return error(409, "version_conflict");
+		const hosting = body?.content?.hosting;
+		if (hosting !== undefined && !w.agents.some((a) => a.name === t.agent && a.external)) return error(400, "invalid_config");
+		w.teammateConfig[t.id] = { version: current.version + 1, content: body?.content };
+		return json({ teammate: t, config: w.teammateConfig[t.id], models: [], keep_tools: [] });
+	}
+	const secret = /^\/api\/modules\/agents\/admin\/teammates\/([^/]+)\/secrets(?:\/([^/]+))?$/.exec(path);
+	if (secret !== null) {
+		const list = (w.secrets[secret[1] as string] ??= []);
+		const name = decodeURIComponent(secret[2] ?? "");
+		if (method === "GET") return json({ secrets: list });
+		if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(name)) return error(400, "invalid_name");
+		w.secrets[secret[1] as string] = list.filter((each) => each.name !== name);
+		if (method === "PUT") w.secrets[secret[1] as string]!.push({ name, set_at: now() });
+		return route.fulfill({ status: 204 });
+	}
+
+	// t10-sandbox
+	if (path === "/api/modules/sandbox/environments/classes") return w.classes.length === 0 ? error(404, "unknown_module") : json({ classes: w.classes });
 	if (path === "/api/modules/agents/approvals") return json({ approvals: [] });
 
 	// t10-automations
@@ -370,7 +403,7 @@ function handle(route: Route, w: World) {
 			Object.assign(a, body);
 			return json(a);
 		}
-		return json({ automation: a, firings: [], runner_key: null, runners: [], archive_available: false });
+		return json({ automation: a, firings: [], runner_key: null, runners: w.runnerInfo[a.id] ?? [], archive_available: false });
 	}
 	if (path === "/api/modules/automations/automations") return json({ automations: [] });
 	const stopping = path.match(/^\/api\/modules\/automations\/firings\/([^/]+)\/stop$/);
@@ -449,6 +482,8 @@ function handle(route: Route, w: World) {
 			const stages = (body?.stages ?? []) as Stage[];
 			const bad = w.checkWorkflow(stages);
 			if (bad !== undefined) return error(400, bad);
+			const unknown = stages.find((stage) => stage.environment !== undefined && !w.classes.some((each) => each.name === stage.environment));
+			if (unknown !== undefined) return json({ error: "unknown_environment", message: `stage ${unknown.name} names environment ${unknown.environment}, which this deployment doesn't offer`, stage: unknown.name, stage_id: unknown.id, environment: unknown.environment }, 422);
 			for (const stage of stages)
 				for (const holder of stage.holders)
 					if (holder.startsWith("acc_") && !(w.intake[holder]?.everyone || w.intake[holder]?.work_groups.includes(l.id))) return error(422, "holder_not_accepting");
@@ -502,6 +537,18 @@ function handle(route: Route, w: World) {
 		const rest = item[2] ?? "";
 		if (rest === "") return json(w.itemView(i));
 		if (rest === "/events") return json({ events: w.events.filter((e) => e.item_id === i.id), next_cursor: "" });
+		// Collab's door to t10-sandbox: anyone who reads the item sees its environments; its holders, the work group's
+		// owners and admins release one.
+		if (rest === "/environments") return json({ environments: w.environments[i.id] ?? [] });
+		const release = /^\/environments\/([^/]+)\/release$/.exec(rest);
+		if (release !== null && method === "POST") {
+			const env = (w.environments[i.id] ?? []).find((each) => each.lease === release[1]);
+			if (env === undefined) return error(404, "not_found");
+			const owner = w.list(i.work_group_id ?? "")?.members.some((m) => m.user_id === me && m.role === "owner") === true;
+			if (!i.owners.includes(me) && !owner && w.role !== "admin") return error(403, "forbidden");
+			env.state = "released";
+			return json({ lease: env.lease, released_by: me }, 202);
+		}
 		if (rest === "/comments" && method === "POST") {
 			// A comment wakes the agents it mentions.
 			for (const user of (body?.mentions ?? []) as string[]) if (user.startsWith("acc_")) w.working[i.id] = [{ user_id: user, since: now() }];

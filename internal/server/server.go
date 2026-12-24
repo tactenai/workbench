@@ -124,6 +124,12 @@ func (s *Server) Handler() http.Handler {
 	handle("POST /runner/v1/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.Proxy.Runner(w, r, r.PathValue("path"))
 	}))
+	handle("GET /runner/v1/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.Proxy.Runner(w, r, r.PathValue("path"))
+	}))
+	handle("/runner/llm/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.Proxy.RunnerLLM(w, r, r.PathValue("path"))
+	}))
 	handle("/runner/mcp", http.HandlerFunc(s.Proxy.RunnerMCP))
 	handle("/runner/sessions/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.Proxy.RunnerSessions(w, r, r.PathValue("path"))

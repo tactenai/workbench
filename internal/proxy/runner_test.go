@@ -247,3 +247,92 @@ func TestRunnerMCPKeepsTheCurrentVersionsHeaders(t *testing.T) {
 		t.Errorf("passed on: %v", got)
 	}
 }
+
+// A hosted runner's coding agent makes its model calls through /runner/llm
+// with its firing's token, sent as x-api-key or as a bearer token; either
+// reaches the model gateway as the bearer token, with Anthropic's headers and
+// nothing a browser sends.
+func TestRunnerLLMPassesTheFiringsTokenToTheModelGateway(t *testing.T) {
+	var got *http.Request
+	var body string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "event: message_stop\ndata: {}\n\n")
+	}))
+	defer upstream.Close()
+	p := New(nil, nil, nil)
+	p.LLM = mustURL(t, upstream.URL)
+
+	for name, set := range map[string]func(*http.Request){
+		"x-api-key": func(r *http.Request) { r.Header.Set("X-Api-Key", "firing-token") },
+		"bearer":    func(r *http.Request) { r.Header.Set("Authorization", "Bearer firing-token") },
+	} {
+		r := httptest.NewRequest("POST", "/runner/llm/v1/messages", strings.NewReader(`{"model":"claude"}`))
+		set(r)
+		r.Header.Set("Anthropic-Version", "2023-06-01")
+		r.Header.Set("Cookie", "wb_session=secret")
+		w := httptest.NewRecorder()
+		p.RunnerLLM(w, r, "v1/messages")
+		if w.Code != http.StatusOK || got.URL.Path != "/v1/messages" || got.Header.Get("Authorization") != "Bearer firing-token" ||
+			got.Header.Get("X-Api-Key") != "" || got.Header.Get("Cookie") != "" || got.Header.Get("Anthropic-Version") != "2023-06-01" ||
+			body != `{"model":"claude"}` || !strings.Contains(w.Body.String(), "message_stop") {
+			t.Errorf("%s: %d %q %q %q", name, w.Code, got.URL.Path, got.Header.Get("Authorization"), w.Body.String())
+		}
+	}
+
+	for name, c := range map[string]struct {
+		method, path, auth string
+		want               int
+	}{
+		"no token":        {"POST", "v1/messages", "", http.StatusUnauthorized},
+		"another route":   {"POST", "v1/chat/completions", "Bearer k", http.StatusNotFound},
+		"read":            {"GET", "v1/messages", "Bearer k", http.StatusNotFound},
+		"climbing out":    {"POST", "v1/messages/../../admin", "Bearer k", http.StatusNotFound},
+		"counting tokens": {"POST", "v1/messages/count_tokens", "Bearer k", http.StatusOK},
+	} {
+		r := httptest.NewRequest(c.method, "/runner/llm/"+c.path, strings.NewReader("{}"))
+		if c.auth != "" {
+			r.Header.Set("Authorization", c.auth)
+		}
+		w := httptest.NewRecorder()
+		p.RunnerLLM(w, r, c.path)
+		if w.Code != c.want {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	New(nil, nil, nil).RunnerLLM(w, httptest.NewRequest("POST", "/runner/llm/v1/messages", nil), "v1/messages")
+	if w.Code != http.StatusNotFound {
+		t.Errorf("no model gateway: %d", w.Code)
+	}
+}
+
+// A runner reads the environment classes with its key, and nothing else by GET.
+func TestRunnerReadsTheClasses(t *testing.T) {
+	var got *http.Request
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		_, _ = io.WriteString(w, `{"classes":[]}`)
+	}))
+	defer upstream.Close()
+	p := New(nil, []config.Agent{{Name: "automations", URL: mustURL(t, upstream.URL)}}, nil)
+	r := httptest.NewRequest("GET", "/runner/v1/classes", nil)
+	r.Header.Set("Authorization", "Bearer t10r_key")
+	w := httptest.NewRecorder()
+	p.Runner(w, r, "classes")
+	if w.Code != http.StatusOK || got.Method != "GET" || got.URL.Path != "/v1/runner/classes" || got.Header.Get("Authorization") != "Bearer t10r_key" {
+		t.Errorf("classes: %d %v", w.Code, got)
+	}
+	for _, c := range []struct{ method, path string }{{"GET", "lease"}, {"GET", "firings/fi_1"}, {"POST", "classes"}} {
+		r := httptest.NewRequest(c.method, "/runner/v1/"+c.path, nil)
+		r.Header.Set("Authorization", "Bearer t10r_key")
+		w := httptest.NewRecorder()
+		p.Runner(w, r, c.path)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s %s: %d", c.method, c.path, w.Code)
+		}
+	}
+}

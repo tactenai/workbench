@@ -86,6 +86,8 @@ export type Stage = {
 	next?: Way[];
 	/** The work group's code host events that move a task at this stage without its holder (t10-collab's docs/code-host.md). */
 	code_events?: CodeEvent[];
+	/** The environment class (运行环境) the stage's work runs in, such as macos-xcode; t10-sandbox must offer it. */
+	environment?: string;
 } & Gates;
 /** A code host event a stage may move on: merged passes it, checks_failed sends the task back, closed gives it to the lead. */
 export type CodeEvent = "merged" | "checks_failed" | "closed";

@@ -55,6 +55,8 @@ export function useReasonText() {
 			time_limit: t("it ran too long"),
 			missed: t("it was missed while the service was down"),
 			no_answer: t("it ended without an answer"),
+			no_environment: t("no environment was available"),
+			runner_not_started: t("its hosted runner didn't start"),
 		})[reason] ?? t("something went wrong");
 }
 

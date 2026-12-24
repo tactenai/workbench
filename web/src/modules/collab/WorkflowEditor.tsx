@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ArrowLeft, ArrowRight, Bot, ChevronLeft, FastForward, FileQuestion, GitMerge, GitPullRequest, Flag, Plus, Route, Settings2, ShieldCheck, Split, Trash2, Undo2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Bot, ChevronLeft, FastForward, FileQuestion, GitMerge, GitPullRequest, Flag, Plus, Route, Server, Settings2, ShieldCheck, Split, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../../lib/api.ts";
@@ -14,6 +14,7 @@ import { type Crossing, crossings, stageStep, waysOf } from "./layout.ts";
 import { draftOutputs, keyOf, MAX_OUTPUTS, type OutputDraft, type OutputKind, toStageOutputs } from "./outputs.ts";
 import { useNoRunner } from "./runners.tsx";
 import { usePeople } from "./usePeople.ts";
+import { type EnvironmentClass, environmentClasses, unofferedClass } from "./environments.ts";
 import { FlowDiagram, flowOfDrafts } from "./WorkflowFlow.tsx";
 
 /** Whether a person who is a plain member must agree before moves give them tasks: owners and agents needn't. */
@@ -39,6 +40,8 @@ type Draft = {
 	skip_by: "anyone" | "people";
 	/** The work group's code host events that move a task at this stage. */
 	code_events: CodeEvent[];
+	/** The environment class its work runs in; empty for none. */
+	environment: string;
 };
 
 const MAX_HOLDERS = 8;
@@ -61,6 +64,7 @@ const draftOf = (stage: Partial<Stage>): Draft => ({
 	pass_if: stage.pass_if ?? [],
 	skip_by: stage.skip_by ?? "anyone",
 	code_events: stage.code_events ?? [],
+	environment: stage.environment ?? "",
 });
 
 /** A condition's output field with its key as saved: a new output's key is made from its title only on save. */
@@ -154,6 +158,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 	const [escalateTo, setEscalateTo] = useState(current?.escalate_to ?? (owners.some((owner) => owner.user_id === me.user_id) ? me.user_id : (owners[0]?.user_id ?? "")));
 	const [autonomy, setAutonomy] = useState(current?.autonomy ?? DEFAULT_AUTONOMY);
 	// Who may send an agent lead work, read when this admin may read it; collab checks it at the save either way.
+	const classes = useQuery({ queryKey: ["environment-classes"], queryFn: environmentClasses, retry: false, staleTime: 60_000 });
 	const intake = useQuery({ queryKey: ["intake", lead], queryFn: () => getIntake(lead), enabled: isAgent(lead), retry: false, staleTime: 60_000 });
 	// A list with a route rarely wants tasks claimed outside it, so a new workflow starts each new task.
 	const [autoStart, setAutoStart] = useState(current?.auto_start ?? true);
@@ -239,6 +244,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 			for (const each of stage.outputs) if (each.kind === "choice" && each.title.trim() !== "" && each.options.split(/[,，]/).every((option) => option.trim() === "")) own.push(t("{output} needs its values", { output: each.title.trim() }));
 			own.push(...gateProblems(stage, t, name));
 			own.push(...codeEventProblems(stage, t));
+			if (unofferedClass(stage.environment, classes.data)) own.push(t("This deployment doesn't offer the environment {class}", { class: stage.environment }));
 			if (own.length > 0) found[stage.id] = own;
 		}
 		// The ways collab refuses: each to a later stage, a when on each of several, none after the last, and every stage reached.
@@ -259,7 +265,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 		);
 		if (leadOwn.length > 0) found.settings = [...(found.settings ?? []), ...leadOwn];
 		return found;
-	}, [stages, lead, escalateTo, intake.data, list.id, t, name]);
+	}, [stages, lead, escalateTo, intake.data, list.id, t, name, classes.data]);
 	const attention = Object.values(problems).flat().length;
 	const crossed = useMemo(() => crossings(stages), [stages]);
 	const toCheck = Object.keys(crossed).length;
@@ -290,6 +296,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 						...(stage.pass_if.length === 0 ? {} : { pass_if: stage.pass_if.map((condition) => rekey(condition, keys)) }),
 						skip_by: stage.skip_when.trim() === "" ? ("anyone" as const) : stage.skip_by,
 						...(stage.code_events.length === 0 ? {} : { code_events: CODE_EVENTS.filter((each) => stage.code_events.includes(each)) }),
+						...(stage.environment === "" ? {} : { environment: stage.environment }),
 					};
 				}),
 			}),
@@ -402,6 +409,7 @@ export function WorkflowEditor({ list, back, onClose, onSaved }: { list: WorkGro
 								onChange={(patch) => change(stage.id, patch)}
 								onMove={(to) => move(index, to)}
 								onRemove={() => remove(stage.id)}
+								classes={classes.data}
 							/>
 						)}
 						{error !== undefined && error !== null && <p className="inline-error" role="alert">{describe(error)}</p>}
@@ -517,7 +525,7 @@ function Settings(props: { list: WorkGroup; problems: string[]; lead: string; se
 	);
 }
 
-function StagePanel({ list, stage, index, earlier, later, count, problems, crossing, stages, onChange, onMove, onRemove }: { list: WorkGroup; stage: Draft; index: number; earlier: Draft[]; later: Draft[]; count: number; problems: string[]; crossing?: Crossing; stages: Draft[]; onChange(patch: Partial<Draft>): void; onMove(to: number): void; onRemove(): void }) {
+function StagePanel({ list, stage, index, earlier, later, count, problems, crossing, stages, onChange, onMove, onRemove, classes }: { list: WorkGroup; stage: Draft; index: number; earlier: Draft[]; later: Draft[]; count: number; problems: string[]; crossing?: Crossing; stages: Draft[]; onChange(patch: Partial<Draft>): void; onMove(to: number): void; onRemove(): void; classes: EnvironmentClass[] | undefined }) {
 	const { t } = useI18n();
 	const label = stage.name.trim() || t("Stage {n}", { n: index + 1 });
 	// On a branching workflow the canvas numbers stages by column, so the panel counts the same way.
@@ -568,6 +576,7 @@ function StagePanel({ list, stage, index, earlier, later, count, problems, cross
 					</section>
 					<GatesEditor stage={stage} earlier={earlier} stages={stages} label={label} onChange={onChange} />
 					<CodeEventsEditor stage={stage} label={label} onChange={onChange} />
+					{(stage.environment !== "" || (classes ?? []).length > 0) && <EnvironmentPicker stage={stage} label={label} classes={classes ?? []} onChange={onChange} />}
 				</div>
 			</div>
 		</>
@@ -817,6 +826,37 @@ function CodeEventsEditor({ stage, label, onChange }: { stage: Draft; label: str
 				</label>
 			))}
 			<p className="wf-help">{t("For a task linked to the pull request. Nothing moves until a hook is connected under Code host on the work group's page.")}</p>
+		</section>
+	);
+}
+
+/**
+ * The environment class (运行环境) the stage's work runs in: a machine t10-sandbox leases for the task when it reaches
+ * the stage, kept for the task's later stages of the same class. Shown only where the deployment offers classes, or for
+ * a stage that already names one.
+ */
+function EnvironmentPicker({ stage, label, classes, onChange }: { stage: Draft; label: string; classes: EnvironmentClass[]; onChange(patch: Partial<Draft>): void }) {
+	const { t } = useI18n();
+	const known = classes.some((each) => each.name === stage.environment);
+	return (
+		<section className="wf-section" aria-label={t("Environment of {stage}", { stage: label })}>
+			<h4>
+				<Server size={15} aria-hidden="true" />
+				{t("Environment")}
+			</h4>
+			<label>
+				{t("Runs on")}
+				<select value={stage.environment} aria-label={t("Environment of {stage}", { stage: label })} onChange={(event) => onChange({ environment: event.target.value })}>
+					<option value="">{t("No machine of its own")}</option>
+					{classes.map((each) => (
+						<option key={each.name} value={each.name}>
+							{each.hosts === 0 ? t("{class} (no machine connected now)", { class: each.name }) : t("{class} ({count} machines)", { class: each.name, count: each.hosts })}
+						</option>
+					))}
+					{stage.environment !== "" && !known && <option value={stage.environment}>{stage.environment}</option>}
+				</select>
+			</label>
+			<p className="wf-help">{t("A task reaching this stage gets a machine of this kind, which its holders keep using until it's done. Tasks wait in line when every machine is busy.")}</p>
 		</section>
 	);
 }
