@@ -7,6 +7,7 @@ import { activity, type Entry } from "./activity.ts";
 import type { Comment, Handoff, Item, ItemEvent, Question } from "./api.ts";
 import { CommentBox } from "./CommentBox.tsx";
 import { byCodeHost, CODE_HOST_NAME, codeHostLabel, eventKey, eventLabel } from "./events.ts";
+import { signalActor, signalEventText } from "./signals.ts";
 import { HandoffResult } from "./Questions.tsx";
 import { Said } from "./Said.tsx";
 import { stateLabel, type useItemType } from "./TypedItem.tsx";
@@ -74,7 +75,8 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 	const { name, named } = usePeople();
 	// A code host's move is GitHub's, not the hook's ID or a person's.
 	const github = entry.kind === "handoff" && byCodeHost(entry.event.detail);
-	const shownName = (actor: string) => (github ? CODE_HOST_NAME : name(actor));
+	// A trigger or a webhook is named as that, not by its ID.
+	const shownName = (actor: string) => (github ? CODE_HOST_NAME : (signalActor(actor, t) ?? name(actor)));
 	const head = (what: ReactNode, actor = entry.actor, at = entry.at) => (
 		<div className="timeline-line">
 			<strong>{shownName(actor)}</strong>
@@ -138,7 +140,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 					<div className="timeline-body">
 						{head(
 							<>
-								<span>{t(eventLabel(eventKey(event)))}</span>
+								<span>{signalEventText(event, t) ?? t(eventLabel(eventKey(event)))}</span>
 								<span className="timeline-what">
 									{event.kind === "item.state_changed" && ` · ${stateLabel(type, String(event.detail.from_state ?? ""))} → ${stateLabel(type, String(event.detail.to_state ?? ""))}`}
 									{handedTo(event, name, t)}

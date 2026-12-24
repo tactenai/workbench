@@ -1,12 +1,13 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Clock, MessageCircleQuestion, Route, UserCheck, UserX } from "lucide-react";
+import { AlertTriangle, Clock, MessageCircleQuestion, Radar, Route, UserCheck, UserX } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
 import { usePaged } from "../../lib/paged.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { agentOn } from "./agentState.ts";
-import { dueDay, getItem, type Item, itemsPage, listItems, listOffers, today } from "./api.ts";
+import { dueDay, getItem, type Item, itemsPage, listItems, listOffers, myWaitingSignals, today, workGroupsPage } from "./api.ts";
 import { OfferRow, WaitingRow } from "./offers.tsx";
+import { findingCount } from "./signals.ts";
 import { StageChip } from "./team.tsx";
 import { usePeople } from "./usePeople.ts";
 
@@ -25,6 +26,10 @@ export function HomeRows() {
 	const stalled = useQuery({ queryKey: ["items", "stalled"], queryFn: () => listItems("view=stalled") });
 	const stalledItems = Array.isArray(stalled.data) ? stalled.data : [];
 	const stalledReads = useQueries({ queries: stalledItems.map((item) => ({ queryKey: ["item", item.id], queryFn: () => getItem(item.id), retry: false })) });
+	// Findings that wait on the work groups this person answers for: one row a work group, however many wait.
+	const findings = useQuery({ queryKey: ["signals", "waiting"], queryFn: myWaitingSignals, retry: false });
+	const waitingOn = [...new Set((Array.isArray(findings.data) ? findings.data : []).map((signal) => signal.work_group_id))];
+	const groups = useQuery({ queryKey: ["work-groups", "names"], queryFn: () => workGroupsPage(""), enabled: waitingOn.length > 0, staleTime: 60_000 });
 	const pending = (Array.isArray(inbox.data) ? inbox.data : []).filter((offer) => offer.state === "pending");
 	// Tasks that reached a workflow stage this person holds: their turn, which says more than who assigned it.
 	const turns = (Array.isArray(owned.data) ? owned.data : []).filter((item) => item.stage !== undefined && item.stage !== "" && (item.status === "todo" || item.status === "doing"));
@@ -48,6 +53,20 @@ export function HomeRows() {
 					</div>
 				</li>
 			))}
+			{waitingOn.map((group) => {
+				const count = findingCount((findings.data ?? []).filter((signal) => signal.work_group_id === group));
+				const name = groups.data?.items.find((each) => each.id === group)?.name ?? t("a work group");
+				return (
+					<li key={`findings-${group}`} className="row" data-testid="home-findings">
+						<span className="row-icon accent">
+							<Radar size={16} aria-hidden="true" />
+						</span>
+						<div className="row-main">
+							<Link to={path(`work-groups/${group}?view=findings`)}>{count === 1 ? t("1 finding waits for you on {name}", { name }) : t("{n} findings wait for you on {name}", { n: count, name })}</Link>
+						</div>
+					</li>
+				);
+			})}
 			{stalledItems.map((item, i) => (
 				<li key={`stalled-${item.id}`} className="row" data-testid="home-stalled">
 					<span className="row-icon warn">

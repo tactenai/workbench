@@ -71,3 +71,55 @@ func TestADeliveryTooBigOrNowhere(t *testing.T) {
 		t.Errorf("without collab: %d", w.Code)
 	}
 }
+
+// A webhook's delivery passes through with what proves its sender, the
+// signature or the secret as a bearer token, and nothing a browser sends.
+func TestAWebhookDeliveryPassesThrough(t *testing.T) {
+	var got *http.Request
+	var gotBody []byte
+	collab := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		gotBody, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer collab.Close()
+	p := New(nil, []config.Agent{{Name: "collab", URL: mustURL(t, collab.URL)}}, nil)
+
+	body := []byte(`{"issue":{"id":4411}}`)
+	r := httptest.NewRequest("POST", "/hooks/v1/signals/sh_1?secret=nope", bytes.NewReader(body))
+	for name, value := range map[string]string{
+		"Content-Type": "application/json", "Authorization": "Bearer the-webhooks-secret", "X-Hub-Signature-256": "sha256=abc",
+		"Idempotency-Key": "d-1", "X-Request-Id": "r-1", "Cookie": "wb_session=secret", "X-GitHub-Event": "push",
+	} {
+		r.Header.Set(name, value)
+	}
+	w := httptest.NewRecorder()
+	p.SignalHook(w, r, "sh_1")
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("status = %d", w.Code)
+	}
+	if got.URL.Path != "/hooks/v1/signals/sh_1" || got.URL.RawQuery != "" || !bytes.Equal(gotBody, body) {
+		t.Errorf("collab got %s?%s %q", got.URL.Path, got.URL.RawQuery, gotBody)
+	}
+	for name, want := range map[string]string{
+		"Authorization": "Bearer the-webhooks-secret", "X-Hub-Signature-256": "sha256=abc", "Idempotency-Key": "d-1", "X-Request-Id": "r-1",
+		"Cookie": "", "X-GitHub-Event": "",
+	} {
+		if got.Header.Get(name) != want {
+			t.Errorf("%s = %q, want %q", name, got.Header.Get(name), want)
+		}
+	}
+
+	called := false
+	collab.Config.Handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })
+	w = httptest.NewRecorder()
+	p.SignalHook(w, httptest.NewRequest("POST", "/hooks/v1/signals/sh_1", strings.NewReader(strings.Repeat(" ", 64<<10+1))), "sh_1")
+	if w.Code != http.StatusRequestEntityTooLarge || called {
+		t.Errorf("over 64 KB: %d, collab called %v", w.Code, called)
+	}
+	w = httptest.NewRecorder()
+	p.SignalHook(w, httptest.NewRequest("POST", "/hooks/v1/signals/a/../b", nil), "a/../b")
+	if w.Code != http.StatusNotFound || called {
+		t.Errorf("a path that climbs: %d", w.Code)
+	}
+}

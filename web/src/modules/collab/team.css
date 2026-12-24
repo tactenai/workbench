@@ -189,3 +189,31 @@
 .code-host-deliveries li { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
 .code-host-add { display: flex; gap: 0.5rem; align-items: center; max-width: 32rem; }
 .code-host-add input { flex: 1; }
+
+/* Signals: a work group's "Start a task when…" rules, its connections and its findings (t10-collab's docs/signals.md). */
+.connections { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 1.25rem; }
+.connections > h2, .code-host h3 { display: flex; align-items: center; gap: 0.4rem; }
+.connections .code-host { margin-top: 0.6rem; }
+.code-host h3 { margin: 0; font-size: 0.95rem; }
+.webhook-add { display: flex; flex-direction: column; gap: 0.5rem; max-width: 32rem; }
+.webhook-add label { display: flex; flex-direction: column; gap: 0.25rem; }
+.trigger-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.trigger p { margin: 0; }
+.trigger.paused .trigger-when { color: var(--muted); }
+.trigger-editor { display: flex; flex-direction: column; gap: 0.9rem; }
+.trigger-editor fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+.trigger-editor legend { padding: 0 0.3rem; font-weight: 600; }
+.trigger-editor label { display: flex; flex-direction: column; gap: 0.25rem; }
+.trigger-editor label.check { flex-direction: row; align-items: center; gap: 0.3rem; white-space: nowrap; }
+.trigger-editor p { margin: 0; }
+.trigger-kind, .trigger-match { display: flex; flex-direction: column; gap: 0.5rem; border-left: 2px solid var(--line); padding-left: 0.75rem; }
+.trigger-field { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.trigger-field input:not([type="checkbox"]) { flex: 1; min-width: 8rem; }
+.findings { display: flex; flex-direction: column; gap: 0.9rem; }
+.finding-group h2 { margin: 0; font-size: 1rem; }
+.finding .row-main { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.finding .pill { margin-left: 0.4rem; }
+.finding-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; justify-content: flex-end; }
+.task-origin { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; margin: 0.1rem 0 0.4rem; font-size: 0.88rem; }
+.task-joined { margin: 0.75rem 0; }
+.task-joined h2 { margin: 0; font-size: 1rem; }

@@ -25,6 +25,8 @@ export type ModuleManifest = {
 	app?: Labelled & { url: string; icon_svg?: string; access?: "role" | "member"; nav?: NavSection[] };
 	attention?: AttentionRow[];
 	events?: Record<string, Labelled>;
+	/** The kinds of event the module posts, which a work group's trigger can start a task from. */
+	trigger_events?: string[];
 };
 
 /** Larger than any icon needs, so a manifest can't make every menu render heavy. */

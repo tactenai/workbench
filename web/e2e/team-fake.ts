@@ -5,7 +5,8 @@ import type { Page, Route } from "@playwright/test";
  * charters, items, hand-offs and questions, and stages' gates; t10-agent-control's teammates; t10-automations' intake automations; auth-server's
  * agent accounts. It applies collab's shape checks on a workflow and on a pass, so a screen that sends what collab would refuse
  * fails here too. `failNext` makes one route fail once, for a team made part way. Code host hooks and the moves their deliveries
- * make (`codeMove`) stand in for collab's code host events.
+ * make (`codeMove`) stand in for collab's code host events. Signals (kinds, triggers, webhooks and what waits) follow collab's
+ * docs/signals.md: `report` takes one as collab's work_report would, by the first trigger that matches.
  */
 
 type Output = { type: string; title?: string; enum?: unknown[] };
@@ -31,6 +32,11 @@ type Stage = {
 	environment?: string;
 };
 type CodeHook = { id: string; work_group_id: string; provider: "github"; name: string; path: string; created_by: string; created_at: string; deliveries: { id: string; event: string; pull_url?: string; outcome: string; items: string[]; at: string }[] };
+type SignalKind = { name: string; work_group_id: string; title: string; report_when: string; fields: { properties?: Record<string, Output>; required?: string[]; order?: string[] }; key_fields: string[]; open_to_org: boolean };
+type TriggerCondition = { field: string; op: string; value: unknown };
+type Trigger = { id: string; work_group_id: string; position: number; name: string; source_kind: string; source: string; match: TriggerCondition[]; title: string; stage: string; priority: string; mode: string; per_day: number; state: string };
+type SignalHook = { id: string; work_group_id: string; name: string; shape: string; key_path?: string; path: string; created_at: string };
+type Signal = { id: string; work_group_id: string; kind: string; source: string; source_id: string; summary: string; fields: Record<string, unknown>; depth: number; cause_item?: string; state: string; reason?: string; trigger_id?: string; item_id?: string; settled_by?: string; created_at: string; count: number; latest_at: string };
 type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; lead_kind?: "person" | "agent"; escalate_to?: string; autonomy?: number; auto_start: boolean; updated_by: string; updated_at: string };
 type List = { id: string; name: string; ref?: string; template?: string; archived_at?: string | null; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean; team_role?: string }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
 type Item = { id: string; title: string; work_group_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string; added_by: string; created_at: string }[] };
@@ -60,6 +66,11 @@ export class World {
 	/** Code host hooks, by work group; `codeHooksOff` answers 503 code_hooks_off, as collab without CODE_HOOK_KEY. */
 	hooks: CodeHook[] = [];
 	codeHooksOff = false;
+	/** Signals: each work group's kinds, triggers in order, webhooks, and every signal with what became of it. */
+	kinds: SignalKind[] = [];
+	triggers: Trigger[] = [];
+	signalHooks: SignalHook[] = [];
+	signals: Signal[] = [];
 	questions: Question[] = [];
 	teammates: Teammate[] = [];
 	automations: Automation[] = [];
@@ -108,6 +119,43 @@ export class World {
 		const item: Item = { id: id("wi"), title, work_group_id: list, owners: [owner], collaborators: [], rounds: 0, status: "todo", version: 1, links: [] };
 		this.items.push(item);
 		return item;
+	}
+
+	/** A trigger's title for a signal: `{summary}` and `{field}` filled in, the trigger's name when empty. */
+	signalTitle(trigger: Pick<Trigger, "title" | "name">, signal: Pick<Signal, "summary" | "fields">): string {
+		const title = trigger.title.replace(/\{(\w+)\}/g, (_, key: string) => (key === "summary" ? signal.summary : String(signal.fields[key] ?? "")));
+		return title.trim() === "" ? trigger.name : title;
+	}
+
+	/** The first active trigger of the signal's source that matches it, as collab orders them. */
+	triggerFor(signal: Pick<Signal, "work_group_id" | "kind" | "fields">): Trigger | undefined {
+		return this.triggers
+			.filter((t) => t.work_group_id === signal.work_group_id && t.state === "active" && t.source === signal.kind)
+			.sort((a, b) => a.position - b.position)
+			.find((t) => t.match.every((c) => (c.op === "in" ? (c.value as unknown[]).includes(signal.fields[c.field]) : signal.fields[c.field] === c.value)));
+	}
+
+	/** Starts a signal's task, by a trigger or by the owner who started it. */
+	startSignal(signal: Signal, trigger: Trigger | undefined, by: string, title?: string): Item {
+		const list = this.list(signal.work_group_id);
+		const item = this.addItem(title ?? (trigger === undefined ? signal.summary : this.signalTitle(trigger, signal)), signal.work_group_id, by.startsWith("trg_") ? (list?.created_by ?? this.me) : by);
+		const stage = list?.workflow?.stages.find((each) => each.id === trigger?.stage) ?? list?.workflow?.stages[0];
+		if (stage !== undefined) this.move(item, by, stage, "started", "");
+		Object.assign(signal, { state: "started", reason: undefined, item_id: item.id, settled_by: by, ...(trigger === undefined ? {} : { trigger_id: trigger.id }) });
+		this.event(item.id, by, "item.created", { origin: "signal", signal_id: signal.id, signal_kind: signal.kind, signal_source: signal.source });
+		return item;
+	}
+
+	/** A finding an agent reports from an item, taken as collab's work_report takes it. */
+	report(list: List, by: string, kind: string, summary: string, fields: Record<string, unknown> = {}, from?: Item): Signal {
+		const signal: Signal = { id: id("sig"), work_group_id: list.id, kind, source: "report", source_id: by, summary, fields, depth: 0, ...(from === undefined ? {} : { cause_item: from.id }), state: "unhandled", created_at: now(), count: 1, latest_at: now() };
+		this.signals.push(signal);
+		const trigger = this.triggerFor(signal);
+		if (trigger === undefined) return signal;
+		if (trigger.mode === "ask") Object.assign(signal, { state: "held", reason: "ask", trigger_id: trigger.id });
+		else this.startSignal(signal, trigger, trigger.id);
+		if (from !== undefined) this.event(from.id, by, "signal.reported", { signal_id: signal.id, signal_kind: kind, outcome: signal.state });
+		return signal;
 	}
 
 	event(item: string, actor: string, kind: string, detail: Record<string, unknown>) {
@@ -457,6 +505,101 @@ function handle(route: Route, w: World) {
 			if (method === "PUT") l.members.push({ user_id: member[1] as string, role: body?.role ?? "member", source: "manual", ...(teamRole === undefined || teamRole === "" ? {} : { team_role: teamRole }) });
 			return route.fulfill({ status: 204 });
 		}
+		const isMember = l.members.some((m) => m.user_id === me);
+		const recent = (match: (sig: Signal) => boolean) => w.signals.filter((sig) => sig.work_group_id === l.id && match(sig)).reverse().slice(0, 10).map((sig) => ({ signal_id: sig.id, source: sig.source, state: sig.state, ...(sig.reason === undefined ? {} : { reason: sig.reason }), ...(sig.item_id === undefined ? {} : { item_id: sig.item_id }), at: sig.created_at }));
+		const triggerView = (t: Trigger) => ({ ...t, recent: recent((sig) => sig.trigger_id === t.id) });
+		const mine = () => w.triggers.filter((t) => t.work_group_id === l.id).sort((a, b) => a.position - b.position);
+		if (rest === "/signal-kinds" && method === "GET") return isMember ? json({ kinds: w.kinds.filter((k) => k.work_group_id === l.id) }) : error(404, "not_found");
+		const kindPut = /^\/signal-kinds\/([a-z][a-z0-9_]*)$/.exec(rest);
+		if (kindPut !== null && method === "PUT") {
+			if (!owner) return error(403, "forbidden");
+			if (String(body?.title ?? "").trim() === "") return error(400, "invalid_signal_kind");
+			const kind: SignalKind = { name: kindPut[1] as string, work_group_id: l.id, title: body?.title, report_when: body?.report_when ?? "", fields: body?.fields ?? {}, key_fields: body?.key_fields ?? [], open_to_org: body?.open_to_org === true };
+			w.kinds = [...w.kinds.filter((k) => !(k.work_group_id === l.id && k.name === kind.name)), kind];
+			return json(kind);
+		}
+		if (rest === "/triggers" && method === "GET") return isMember ? json({ triggers: mine().map(triggerView), event_triggers: false }) : error(404, "not_found");
+		if (rest === "/triggers" && method === "POST") {
+			if (!owner) return error(403, "forbidden");
+			const from = w.signals.find((sig) => sig.id === body?.from_signal && sig.work_group_id === l.id);
+			const t: Trigger = { id: id("trg"), work_group_id: l.id, position: mine().length + 1, name: body?.name ?? from?.kind ?? "", source_kind: body?.source_kind ?? from?.source ?? "", source: body?.source ?? from?.kind ?? "", match: body?.match ?? [], title: body?.title ?? (from === undefined ? "" : "{summary}"), stage: body?.stage ?? "", priority: body?.priority ?? "normal", mode: body?.mode ?? "start", per_day: body?.per_day ?? 20, state: "active" };
+			if (t.name.trim() === "" || !["report", "hook", "event"].includes(t.source_kind)) return error(400, "invalid_trigger");
+			if (t.source_kind === "report" && !w.kinds.some((k) => k.work_group_id === l.id && k.name === t.source)) return error(400, "invalid_trigger", "the work group has no such kind");
+			if (mine().length >= 20) return error(400, "too_many_triggers");
+			w.triggers.push(t);
+			if (from !== undefined) w.startSignal(from, t, me);
+			return json(triggerView(t), 201);
+		}
+		if (rest === "/triggers/order" && method === "PUT") {
+			if (!owner) return error(403, "forbidden");
+			(body?.order as string[]).forEach((each, index) => {
+				const t = w.triggers.find((one) => one.id === each && one.work_group_id === l.id);
+				if (t !== undefined) t.position = index + 1;
+			});
+			return json({ triggers: mine().map(triggerView) });
+		}
+		const tested = /^\/triggers\/([^/]+)\/test$/.exec(rest);
+		if (tested !== null && method === "POST") {
+			const t = w.triggers.find((one) => one.id === tested[1] && one.work_group_id === l.id);
+			if (!owner || t === undefined) return error(owner ? 404 : 403, owner ? "not_found" : "forbidden");
+			const sample = { work_group_id: l.id, kind: t.source, summary: String(body?.summary ?? ""), fields: (body?.fields ?? {}) as Record<string, unknown> };
+			if (w.triggerFor(sample)?.id !== t.id) return json({ outcome: "no_match" });
+			const stage = l.workflow?.stages.find((each) => each.id === t.stage) ?? l.workflow?.stages[0];
+			return json({ outcome: t.mode === "ask" ? "would_hold" : "would_start", ...(t.mode === "ask" ? { reason: "ask" } : {}), task: { title: w.signalTitle(t, sample), priority: t.priority, ...(stage === undefined ? {} : { stage: stage.id, stage_name: stage.name, holder: stage.holders[0] }) } });
+		}
+		const oneTrigger = /^\/triggers\/([^/]+)$/.exec(rest);
+		if (oneTrigger !== null) {
+			const t = w.triggers.find((one) => one.id === oneTrigger[1] && one.work_group_id === l.id);
+			if (!owner || t === undefined) return error(owner ? 404 : 403, owner ? "not_found" : "forbidden");
+			if (method === "DELETE") {
+				w.triggers = w.triggers.filter((one) => one.id !== t.id);
+				return route.fulfill({ status: 204 });
+			}
+			Object.assign(t, body);
+			return json(triggerView(t));
+		}
+		if (rest === "/signal-hooks" || rest.startsWith("/signal-hooks/")) {
+			if (!owner) return error(isMember ? 403 : 404, "forbidden");
+			if (rest === "/signal-hooks" && method === "GET") return json({ hooks: w.signalHooks.filter((h) => h.work_group_id === l.id).map((h) => ({ ...h, deliveries: recent((sig) => sig.source === "hook" && sig.source_id === h.id) })) });
+			if (rest === "/signal-hooks" && method === "POST") {
+				if (String(body?.name ?? "").trim() === "" || !["t10", "any"].includes(body?.shape)) return error(400, "invalid_request");
+				const hookID = `sh_${(++seq).toString(16).padStart(32, "0")}`;
+				const hook: SignalHook = { id: hookID, work_group_id: l.id, name: String(body?.name).trim(), shape: body?.shape, ...(body?.key_path === undefined ? {} : { key_path: body.key_path }), path: `/hooks/v1/signals/${hookID}`, created_at: now() };
+				w.signalHooks.push(hook);
+				return json({ ...hook, deliveries: [], secret: "e".repeat(64) }, 201);
+			}
+			const gone = /^\/signal-hooks\/(.+)$/.exec(rest);
+			if (gone !== null && method === "DELETE") {
+				w.signalHooks = w.signalHooks.filter((h) => h.id !== gone[1]);
+				return route.fulfill({ status: 204 });
+			}
+			return error(404, "not_found");
+		}
+		const waiting = () => w.signals.filter((sig) => sig.work_group_id === l.id && (sig.state === "held" || sig.state === "unhandled"));
+		if (rest === "/signals" && method === "GET") return isMember ? json({ signals: waiting(), next_cursor: "" }) : error(404, "not_found");
+		if (rest === "/signals/settle" && method === "POST") {
+			if (!owner) return error(403, "forbidden");
+			const all = waiting().filter((sig) => sig.kind === body?.kind);
+			let started = 0;
+			for (const sig of all) {
+				const t = w.triggers.find((one) => one.id === sig.trigger_id);
+				if (body?.action === "dismiss") Object.assign(sig, { state: "dismissed", settled_by: me });
+				else if (t !== undefined) {
+					w.startSignal(sig, t, me);
+					started++;
+				}
+			}
+			return json(body?.action === "dismiss" ? { started: 0, dismissed: all.length, left: 0 } : { started, dismissed: 0, left: all.length - started });
+		}
+		const settled = /^\/signals\/([^/]+)\/(start|dismiss)$/.exec(rest);
+		if (settled !== null && method === "POST") {
+			const sig = waiting().find((one) => one.id === settled[1]);
+			if (!owner) return error(403, "forbidden");
+			if (sig === undefined) return error(409, "signal_not_waiting");
+			if (settled[2] === "dismiss") Object.assign(sig, { state: "dismissed", settled_by: me });
+			else w.startSignal(sig, w.triggers.find((one) => one.id === sig.trigger_id), me, typeof body?.title === "string" && body.title !== "" ? body.title : undefined);
+			return json(sig);
+		}
 		if (rest === "/code-hooks" || rest.startsWith("/code-hooks/")) {
 			if (w.codeHooksOff) return error(503, "code_hooks_off", "code host hooks aren't set up on this deployment");
 			if (!owner) return error(l.members.some((m) => m.user_id === me) ? 403 : 404, "forbidden");
@@ -516,6 +659,10 @@ function handle(route: Route, w: World) {
 		}
 		if (rest === "") return l.members.some((m) => m.user_id === me) ? json(l) : error(404, "not_found");
 	}
+	if (path === `${c}/signals/waiting`) {
+		const owned = new Set(w.lists.filter((l) => l.members.some((m) => m.user_id === me && m.role === "owner")).map((l) => l.id));
+		return json({ signals: w.signals.filter((sig) => owned.has(sig.work_group_id) && (sig.state === "held" || sig.state === "unhandled")) });
+	}
 	if (path === `${c}/work-items`) {
 		if (method === "POST") {
 			const item = w.addItem(body?.title, body?.work_group_id);
@@ -535,7 +682,12 @@ function handle(route: Route, w: World) {
 		const i = w.items.find((each) => each.id === item[1]);
 		if (i === undefined) return error(404, "not_found");
 		const rest = item[2] ?? "";
-		if (rest === "") return json(w.itemView(i));
+		if (rest === "") {
+			const from = w.signals.find((sig) => sig.item_id === i.id && sig.state === "started");
+			const origin = from === undefined ? {} : { origin: { signal_id: from.id, kind: from.kind, source: from.source, by: from.source_id, ...(from.settled_by?.startsWith("trg_") ? { trigger_id: from.settled_by } : { started_by: from.settled_by }), ...(from.cause_item === undefined ? {} : { cause_item: from.cause_item }), summary: from.summary, at: from.created_at } };
+			return json({ ...w.itemView(i), ...origin });
+		}
+		if (rest === "/signals") return json({ signals: w.signals.filter((sig) => sig.item_id === i.id), next_cursor: "" });
 		if (rest === "/events") return json({ events: w.events.filter((e) => e.item_id === i.id), next_cursor: "" });
 		// Collab's door to t10-sandbox: anyone who reads the item sees its environments; its holders, the work group's
 		// owners and admins release one.

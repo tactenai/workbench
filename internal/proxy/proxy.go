@@ -347,6 +347,9 @@ type Manifest struct {
 	App       json.RawMessage `json:"app,omitempty"`
 	Attention json.RawMessage `json:"attention,omitempty"`
 	Events    json.RawMessage `json:"events,omitempty"`
+	// TriggerEvents are the kinds of event the module posts, which a work
+	// group's trigger can start a task from.
+	TriggerEvents []string `json:"trigger_events,omitempty"`
 }
 
 // Manifests asks every module about itself, in configured order. on holds those

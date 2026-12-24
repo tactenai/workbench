@@ -143,6 +143,11 @@ func (s *Server) Handler() http.Handler {
 	handle("POST /hooks/v1/code/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.Proxy.CodeHook(w, r, r.PathValue("path"))
 	}))
+	// A work group's webhooks, the same way: the sender's proof, a signature
+	// or the webhook's secret, passes through, and collab checks it.
+	handle("POST /hooks/v1/signals/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.Proxy.SignalHook(w, r, r.PathValue("path"))
+	}))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		proxy.WriteError(w, http.StatusNotFound, "not_found", "no such route")

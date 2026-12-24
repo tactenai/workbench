@@ -32,9 +32,9 @@ export function outcomeText(outcome: CodeDelivery["outcome"], items: number, t: 
 
 /**
  * The work group's code host, for its owners: the GitHub hooks that move its tasks on pull request events, each with its
- * recent deliveries. Adding one shows its payload URL and its secret, once, with the events to tick on GitHub.
+ * recent deliveries. It sits under the work group's Connections, beside its webhooks. Adding one shows its payload URL and its secret, once, with the events to tick on GitHub.
  */
-export function CodeHostCard({ list, isOwner }: { list: WorkGroup; isOwner: boolean }) {
+export function CodeHostCard({ list, isOwner, nested = false }: { list: WorkGroup; isOwner: boolean; nested?: boolean }) {
 	const { t, describe, dateTime } = useI18n();
 	const { confirm } = useFeedback();
 	const client = useQueryClient();
@@ -52,6 +52,8 @@ export function CodeHostCard({ list, isOwner }: { list: WorkGroup; isOwner: bool
 	});
 	const remove = useMutation({ mutationFn: (hook: string) => removeCodeHook(list.id, hook), onSuccess: refresh });
 	if (!isOwner) return null;
+	// Under Connections it's one of the connections, a level down.
+	const Heading = nested ? "h3" : "h2";
 	const off = hooks.error instanceof ApiError && hooks.error.code === "code_hooks_off";
 	const askRemove = async (hook: CodeHook) => {
 		if (await confirm({ title: t("Remove {name}?", { name: hook.name }), body: t("GitHub's deliveries to it will be refused, and tasks stop moving on its events. Remove the webhook on GitHub too."), action: t("Remove"), danger: true })) {
@@ -61,10 +63,10 @@ export function CodeHostCard({ list, isOwner }: { list: WorkGroup; isOwner: bool
 	};
 	return (
 		<section className="code-host" aria-label={t("Code host")}>
-			<h2>
+			<Heading>
 				<GitPullRequest size={16} aria-hidden="true" />
 				{t("Code host")}
-			</h2>
+			</Heading>
 			<p className="quiet">{t("Connect GitHub, and a merged pull request or a failing check moves this work group's tasks at the stages that listen for it. Choose those stages in the workflow.")}</p>
 			{off ? (
 				<p className="quiet">{t("Code host hooks aren't set up on this deployment.")}</p>

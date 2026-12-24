@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Bot, MessageSquarePlus, Sparkles, ChevronLeft, ChevronRight, Columns3, Crown, FileQuestion, ListTodo, LogOut, Plus, Route, Settings, UsersRound, X } from "lucide-react";
+import { Archive, Bot, MessageSquarePlus, Sparkles, ChevronLeft, ChevronRight, Columns3, Crown, FileQuestion, ListTodo, LogOut, Plus, Radar, Route, Settings, UsersRound, X } from "lucide-react";
 import { type FormEvent, Fragment, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../lib/api.ts";
@@ -9,15 +9,18 @@ import { Avatar, Dialog, Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useRefreshSessions, useWorkspace } from "../../shell/workspace.ts";
 import { createConversation } from "../../lib/agent.ts";
 import { useRecordPanels } from "../index.tsx";
-import { advanceItem, claimItem, createItem, createWorkGroup, getWorkGroup, type Item, itemsPage, type WorkGroupRole, workGroupRef, workGroupsPage, listUnits, putAtStage, putWorkGroupMember, removeWorkGroupMember, type WorkGroup, updateWorkGroup } from "./api.ts";
+import { advanceItem, claimItem, createItem, createWorkGroup, getWorkGroup, type Item, itemsPage, listTriggers, type WorkGroupRole, workGroupRef, workGroupsPage, listUnits, putAtStage, putWorkGroupMember, removeWorkGroupMember, type WorkGroup, updateWorkGroup } from "./api.ts";
 import { NewTeamDialog, TeamSetup } from "../agents/Teams.tsx";
 import { setTeammatePaused, type Teammate } from "../agents/teammates.ts";
 import { ArchiveWorkGroupDialog } from "../agents/WindDown.tsx";
 import { WorkGroupCharter } from "./Charter.tsx";
-import { CodeHostCard } from "./CodeHost.tsx";
+import { ConnectionsCard } from "./Connections.tsx";
+import { FindingsView, useFindings } from "./Findings.tsx";
 import { PersonPicker } from "./PersonPicker.tsx";
 import { isClosed, ItemRow } from "./TasksPage.tsx";
 import { RunnerWaiting, useNoRunner, useRunners } from "./runners.tsx";
+import { findingCount } from "./signals.ts";
+import { TriggersCard } from "./Triggers.tsx";
 import { MemberFacts, TeamBoard, useTeammates } from "./team.tsx";
 import { usePeople } from "./usePeople.ts";
 import { WorkGroupWorkflow, workflowImpact } from "./Workflow.tsx";
@@ -103,7 +106,7 @@ function summary(list: WorkGroup, t: ReturnType<typeof useI18n>["t"], unit: (id:
 }
 
 /** The page's own views, or the key of a tab another module adds (`recordPanels` on `collab:work_group`). */
-type View = "board" | "tasks" | "workflow" | "people" | (string & {});
+type View = "board" | "tasks" | "workflow" | "findings" | "people" | (string & {});
 
 export function WorkGroupPage() {
 	const { id = "" } = useParams();
@@ -248,11 +251,17 @@ export function WorkGroupPage() {
 	})();
 	const setView = (next: View) => setParams(next === (workflow !== undefined ? "board" : "tasks") ? {} : { view: next }, { replace: true });
 	const agents = members.filter((member) => member.user_id.startsWith("acc_")).length;
+	const findings = useFindings(id, mine !== undefined && !isArchived);
+	const waiting = findingCount(findings.data ?? []);
+	const rules = useQuery({ queryKey: ["triggers", id], queryFn: () => listTriggers(id), enabled: mine !== undefined, retry: false });
+	const hasRules = (rules.data?.triggers.length ?? 0) > 0;
 	const stalled = (workflow?.stages ?? []).filter((stage) => stage.holders.some((holder) => noRunner.has(holder)));
 	const tabs: { id: View; label: string; icon: typeof ListTodo; count?: number }[] = [
 		...(workflow !== undefined ? [{ id: "board" as View, label: t("Board"), icon: Columns3, count: open.length }] : []),
 		{ id: "tasks", label: t("Tasks"), icon: ListTodo, count: open.length },
-		...(workflow !== undefined || isOwner ? [{ id: "workflow" as View, label: t("Workflow and charter"), icon: Route }] : []),
+		...(workflow !== undefined || isOwner || hasRules ? [{ id: "workflow" as View, label: t("Workflow and charter"), icon: Route }] : []),
+		// Findings that wait show to everyone on the work group; its owners always have the tab, to see that nothing waits.
+		...(waiting > 0 || isOwner ? [{ id: "findings" as View, label: t("Findings"), icon: Radar, ...(waiting > 0 ? { count: waiting } : {}) }] : []),
 		{ id: "people", label: t("People"), icon: UsersRound, count: members.length },
 		...(mine !== undefined || isAdmin ? panels.map((panel) => ({ id: panel.key, label: t(panel.label), icon: panel.icon })) : []),
 	];
@@ -399,9 +408,11 @@ export function WorkGroupPage() {
 				<>
 					<WorkGroupWorkflow list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} counts={counts} />
 					<WorkGroupCharter list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} />
-					<CodeHostCard list={list.data} isOwner={isOwner && !isArchived} />
+					<TriggersCard list={list.data} isOwner={isOwner && !isArchived} />
+					<ConnectionsCard list={list.data} isOwner={isOwner && !isArchived} />
 				</>
 			)}
+			{view === "findings" && list.data !== undefined && <FindingsView list={list.data} isOwner={isOwner && !isArchived} />}
 			{view === "people" && (
 				<section aria-label={t("People")} className="team-members">
 					{items.isSuccess && (

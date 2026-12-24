@@ -20,6 +20,7 @@ import { TaskStatus } from "./TaskStatus.tsx";
 import { usePeople } from "./usePeople.ts";
 import { TaskQuestions, useHandoffs, useQuestions } from "./Questions.tsx";
 import { TaskActivity } from "./TaskActivity.tsx";
+import { TaskJoined, TaskOrigin } from "./TaskSignals.tsx";
 import { TaskEnvironments } from "./Environments.tsx";
 import { TaskDescription } from "./TaskDescription.tsx";
 import { stageActors } from "./activity.ts";
@@ -310,10 +311,12 @@ function TaskEditor({ item }: { item: Item }) {
 			<div className="task-title">
 				<textarea ref={titleBox} rows={1} className="title-input" value={draft.title} maxLength={300} aria-label={t("Title")} readOnly={!canEdit || save.isPending} onChange={(event) => set("title", event.target.value)} />
 			</div>
+			<TaskOrigin item={item} />
 			<TaskStatus item={item} onReply={() => commentBox.current?.focus()} />
 			<Drafts object={`collab:work_item:${item.id}`} />
 			<TaskWorkflow item={item} onClaim={() => claim.mutate()} claiming={claim.isPending} onShowHandoff={(handoff) => void showHandoff(handoff)} />
 			<TaskQuestions item={item} />
+			<TaskJoined item={item} canSplit={isOwner || can.cancel} />
 			<div className="task-layout">
 				<div className="task-main">
 					<TaskDescription value={draft.description} canEdit={canEdit && !save.isPending} onChange={(value) => set("description", value)} />

@@ -54,6 +54,10 @@ const EVENTS: Record<string, string> = {
 	"question.answered": "Answered a question",
 	"question.readdressed": "Passed a question to you",
 	"question.withdrawn": "Withdrew a question",
+	"signal.reported": "Reported a finding",
+	"signal.joined": "Another signal about this task arrived",
+	"signal.split": "Made a joined signal its own task",
+	"signal.waiting": "A finding waits for you on a work group",
 };
 
 /** A notification's label: by its kind, or for one whose detail says more, such as how an agent's run ended, by that. */
@@ -112,6 +116,8 @@ export function runCause(kind: string, name: string, t: (text: string, vars?: Re
 			return t("{name} added a task to its work group", { name });
 		case "work.resumed":
 			return t("{name} asked it to carry on", { name });
+		case "work.signal_added":
+			return t("Another signal about its task arrived");
 		default:
 			return kind;
 	}

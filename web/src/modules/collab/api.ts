@@ -26,6 +26,8 @@ export type Item = {
 	working?: { user_id: string; since: string }[];
 	/** Agent teammates whose run ended without acting on it, until anyone acts. Only a single read has it. */
 	stalled?: Mark[];
+	/** The signal that started it, when one did. Only on a single read. */
+	origin?: ItemOrigin;
 	/** The latest comment that mentioned the reader, if they've done nothing on it since. Only a single read has it. */
 	mention?: { from: string; body: string; at: string };
 	/** Where its work happens elsewhere, such as the pull request an agent teammate opened. */
@@ -122,8 +124,71 @@ export type Handoff = {
 	/** Who approved, on the pass that completed a stage's approvals. */
 	approvers?: string[];
 	/** Who made the move: code_host for a code host hook's, whose ID is `by`. */
-	source?: "person" | "agent" | "code_host";
+	source?: "person" | "agent" | "code_host" | "trigger";
 };
+/** A field of a kind of signal, as a stage's outputs are written. */
+export type KindField = { type: string; title?: string; enum?: string[] };
+/** A kind of signal a work group declares: t10-collab's docs/signals.md. */
+export type SignalKind = {
+	name: string;
+	work_group_id?: string;
+	title: string;
+	report_when: string;
+	fields: { properties?: Record<string, KindField>; required?: string[]; order?: string[] };
+	key_fields: string[];
+	open_to_org: boolean;
+};
+export type TriggerCondition = { field: string; op: "eq" | "in" | "gte" | "lte"; value: unknown };
+/** One signal a trigger matched, or a webhook brought, and what became of it. */
+export type RecentSignal = { signal_id: string; source: string; state: SignalState; reason?: HoldReason; item_id?: string; at: string };
+export type SignalState = "started" | "joined" | "held" | "unhandled" | "dismissed" | "starting" | "folded";
+export type HoldReason = "ask" | "daily_limit" | "chain" | "no_stage" | "error" | "repeat";
+/** A work group's rule: a signal from its source that matches starts a task. */
+export type Trigger = {
+	id: string;
+	work_group_id: string;
+	position: number;
+	name: string;
+	source_kind: "report" | "hook" | "event";
+	source: string;
+	match: TriggerCondition[];
+	title: string;
+	stage: string;
+	priority: "low" | "normal" | "high";
+	mode: "start" | "ask";
+	per_day: number;
+	state: "active" | "paused";
+	recent: RecentSignal[];
+};
+export type TriggerInput = Partial<Pick<Trigger, "name" | "source_kind" | "source" | "match" | "title" | "stage" | "priority" | "mode" | "per_day" | "state">> & { from_signal?: string };
+/** What a sample signal would do against a trigger. */
+export type Tested = { outcome: "would_start" | "would_join" | "would_hold" | "no_match"; reason?: HoldReason; item_id?: string; task?: { title: string; stage?: string; stage_name?: string; holder?: string; priority: string } };
+/** A work group's webhook. `secret` is only in the answer to adding it. */
+export type SignalHook = { id: string; work_group_id: string; name: string; shape: "t10" | "any"; key_path?: string; path: string; created_at: string; secret?: string; deliveries: RecentSignal[] };
+/** A fact posted to a work group, and what became of it. */
+export type Signal = {
+	id: string;
+	work_group_id: string;
+	kind: string;
+	source: "report" | "hook" | "event";
+	source_id: string;
+	subject_ref?: string;
+	summary: string;
+	fields: Record<string, unknown>;
+	depth: number;
+	cause_item?: string;
+	state: SignalState;
+	reason?: HoldReason;
+	trigger_id?: string;
+	item_id?: string;
+	settled_by?: string;
+	created_at: string;
+	/** Itself and the repeats folded into it. */
+	count: number;
+	latest_at: string;
+};
+/** The signal that started a task. */
+export type ItemOrigin = { signal_id: string; kind: string; source: "report" | "hook" | "event"; by: string; trigger_id?: string; started_by?: string; cause_item?: string; subject_ref?: string; summary?: string; at: string };
 /** A work group's code host hook. `secret` is only in the answer to adding it. */
 export type CodeHook = {
 	id: string;
@@ -441,6 +506,27 @@ export const removeWorkflow = (id: string) => send<void>("DELETE", `/work-groups
 export const listCodeHooks = async (id: string) => (await request<{ hooks: CodeHook[] }>(`${base}/work-groups/${id}/code-hooks`)).hooks;
 export const addCodeHook = (id: string, name: string) => postJSON<CodeHook>(`${base}/work-groups/${id}/code-hooks`, { provider: "github", name });
 export const removeCodeHook = (id: string, hook: string) => send<void>("DELETE", `/work-groups/${id}/code-hooks/${hook}`);
+export const listSignalKinds = async (id: string) => (await request<{ kinds: SignalKind[] }>(`${base}/work-groups/${id}/signal-kinds`)).kinds;
+export const putSignalKind = (id: string, kind: SignalKind) => send<SignalKind>("PUT", `/work-groups/${id}/signal-kinds/${kind.name}`, kind);
+/** A work group's triggers in their order, and whether one may name another module's event on this deployment. */
+export const listTriggers = (id: string) => request<{ triggers: Trigger[]; event_triggers: boolean }>(`${base}/work-groups/${id}/triggers`);
+export const addTrigger = (id: string, body: TriggerInput) => postJSON<Trigger>(`${base}/work-groups/${id}/triggers`, body);
+export const changeTrigger = (id: string, trigger: string, body: TriggerInput) => send<Trigger>("PATCH", `/work-groups/${id}/triggers/${trigger}`, body);
+export const removeTrigger = (id: string, trigger: string) => send<void>("DELETE", `/work-groups/${id}/triggers/${trigger}`);
+export const orderTriggers = (id: string, order: string[]) => send<{ triggers: Trigger[] }>("PUT", `/work-groups/${id}/triggers/order`, { order });
+export const testTrigger = (id: string, trigger: string, sample: { summary?: string; fields?: Record<string, unknown>; payload?: unknown }) => postJSON<Tested>(`${base}/work-groups/${id}/triggers/${trigger}/test`, sample);
+export const listSignalHooks = async (id: string) => (await request<{ hooks: SignalHook[] }>(`${base}/work-groups/${id}/signal-hooks`)).hooks;
+export const addSignalHook = (id: string, body: { name: string; shape: "t10" | "any"; key_path?: string }) => postJSON<SignalHook>(`${base}/work-groups/${id}/signal-hooks`, body);
+export const removeSignalHook = (id: string, hook: string) => send<void>("DELETE", `/work-groups/${id}/signal-hooks/${hook}`);
+/** The signals that wait on a work group: held for an owner, or matched by no trigger. */
+export const waitingSignals = async (id: string) => (await request<{ signals: Signal[] }>(`${base}/work-groups/${id}/signals?state=waiting&limit=100`)).signals;
+/** The signals that wait for this person, across their work groups, for Home. */
+export const myWaitingSignals = async () => (await request<{ signals: Signal[] }>(`${base}/signals/waiting?limit=20`)).signals;
+export const startSignal = (id: string, signal: string, body: { trigger_id?: string; title?: string; stage?: string } = {}) => postJSON<Signal>(`${base}/work-groups/${id}/signals/${signal}/start`, body);
+export const dismissSignal = (id: string, signal: string) => postJSON<Signal>(`${base}/work-groups/${id}/signals/${signal}/dismiss`, {});
+export const settleSignals = (id: string, kind: string, action: "start" | "dismiss") => postJSON<{ started: number; dismissed: number; left: number }>(`${base}/work-groups/${id}/signals/settle`, { kind, action });
+export const itemSignals = async (id: string) => (await request<{ signals: Signal[] }>(`${base}/work-items/${id}/signals?limit=100`)).signals;
+export const splitSignal = (id: string, signal: string) => postJSON<Signal>(`${base}/work-items/${id}/signals/${signal}/split`, {});
 
 /** A task whose owners left or are suspended, as an admin sees it: its title and owners, never the work. */
 export type QueuedItem = { id: string; title: string; status: Status; owners: string[]; reason: "no_successor" | "owner_suspended"; queued_at: string };
