@@ -37,6 +37,8 @@ export type Connector = {
 	updated_at: string;
 	sealing?: boolean;
 	connected?: boolean;
+	/** The published checks that use its tools, by agent or teammate name. */
+	checks?: { name: string; tool: string }[];
 };
 
 export type ConnectorChange = { actor: string; action: string; outcome: string; reason: string; at: string };

@@ -38,6 +38,7 @@ export type TeammateView = {
 	keep_tools: string[];
 	teammate_keep_tools?: string[];
 	workspace_network_ceiling?: NetworkMode;
+	hooks?: string[];
 };
 
 /** The most a description holds, as control checks it. */

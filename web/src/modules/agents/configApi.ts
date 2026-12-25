@@ -34,6 +34,7 @@ export function teammateConfigView(view: TeammateView): AgentConfigView {
 		models: view.models,
 		keep_tools: [...new Set([...view.keep_tools, ...(view.teammate_keep_tools ?? [])])],
 		...(view.workspace_network_ceiling === undefined ? {} : { workspace_network_ceiling: view.workspace_network_ceiling }),
+		...(view.hooks === undefined ? {} : { hooks: view.hooks }),
 	};
 }
 

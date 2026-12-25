@@ -214,8 +214,29 @@ export type AgentConfigContent = {
 	greeting?: GreetingContent;
 	/** The tenant's own context variables, by name, each from one of the agent's tools. */
 	variables?: Record<string, GreetingVariable>;
+	/** The tenant's own checks on the agent's runs, in the order they run (t10-agent-control's docs/tenant-hooks.md). */
+	hooks?: Hook[];
 	/** An external teammate's: whether someone runs its runner, or t10 runs it in an environment. */
 	hosting?: Hosting;
+};
+
+/** Where in a run a check can be: before a tool call, or before a message is read. */
+export type HookPoint = "before_tool_call" | "before_prompt";
+
+/** A check: a tool on one of the tenant's connectors that the harness asks. `connector` is its ID. */
+export type Hook = {
+	id: string;
+	on: HookPoint;
+	connector: string;
+	tool: string;
+	/** The tools a tool check covers, as `owner:tool`, and the arguments it sends: all when absent. */
+	match?: string[];
+	arguments?: string[];
+	timeoutMs?: number;
+	/** What happens with no usable answer. A tool check blocks when absent; a message check has to say. */
+	onFailure?: "block" | "allow";
+	/** Whether a message check runs in calls. */
+	inCalls?: boolean;
 };
 
 /**
@@ -271,8 +292,8 @@ export type NetworkMode = "off" | "allowlist" | "public";
 export type BrowsingMode = "off" | "read" | "act";
 export type WorkspaceNetwork = { mode: NetworkMode; domains?: string[]; browsing?: BrowsingMode; takeover?: boolean };
 
-/** One agent's customization, your draft, and what the platform allows, up to its workspace internet ceiling. */
-export type AgentConfigView = { config: AgentConfig; draft: AgentConfigDraft | null; models: string[]; keep_tools: string[]; workspace_network_ceiling?: NetworkMode };
+/** One agent's customization, your draft, and what the platform allows, up to its workspace internet ceiling and the `hooks` a check may use. */
+export type AgentConfigView = { config: AgentConfig; draft: AgentConfigDraft | null; models: string[]; keep_tools: string[]; workspace_network_ceiling?: NetworkMode; hooks?: string[] };
 
 /** One published version, never changed. */
 export type AgentConfigVersion = { version: number; digest: string; content: AgentConfigContent; actor: string; reason: string; at: string };

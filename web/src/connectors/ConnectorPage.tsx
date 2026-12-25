@@ -133,8 +133,12 @@ export function ConnectorPage() {
 	const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
 	const setAuth = (auth: Auth) => setDraft({ ...draft, auth });
 
+	const checks = loaded.checks ?? [];
+	const inUse = checks.map((check) => t("{name}, with {tool}", check)).join(t("; "));
+	const stops = checks.length === 0 ? "" : ` ${t("These use it as a check, and will do what they say for no answer, which may stop their work: {users}.", { users: inUse })}`;
+
 	const turnOff = async () => {
-		if (!(await confirm({ title: t("Turn off {title}?", { title: loaded.title }), body: t("Agents stop offering its tools on their next turn, and the gateway refuses any call to it."), action: t("Turn off"), danger: true }))) return;
+		if (!(await confirm({ title: t("Turn off {title}?", { title: loaded.title }), body: t("Agents stop offering its tools on their next turn, and the gateway refuses any call to it.") + stops, action: t("Turn off"), danger: true }))) return;
 		try {
 			done(await disableConnector(id, loaded.version));
 		} catch (e) {
@@ -142,7 +146,7 @@ export function ConnectorPage() {
 		}
 	};
 	const remove = async () => {
-		if (!(await confirm({ title: t("Delete {title}?", { title: loaded.title }), body: t("Its tools stop at once and every stored credential and sign-in is forgotten. Its versions are kept as a record."), action: t("Delete"), danger: true }))) return;
+		if (!(await confirm({ title: t("Delete {title}?", { title: loaded.title }), body: t("Its tools stop at once and every stored credential and sign-in is forgotten. Its versions are kept as a record.") + stops, action: t("Delete"), danger: true }))) return;
 		try {
 			await removeConnector(id, loaded.version);
 			void queries.invalidateQueries({ queryKey: ["connectors"] });
@@ -166,6 +170,11 @@ export function ConnectorPage() {
 				</span>
 			</header>
 			<p className="quiet">{t("Tools are offered as {name}_<tool>.", { name: loaded.name })}</p>
+			{checks.length > 0 && (
+				<p className="connectors-notice" data-testid="connector-checks">
+					{t("Used as a check by: {users}. Publishing keeps those tools, and the agent can't use them itself.", { users: inUse })}
+				</p>
+			)}
 			{error !== undefined && (
 				<p className="connectors-notice danger" role="alert" data-testid="connector-error">
 					{error}
