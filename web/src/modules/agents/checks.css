@@ -1,0 +1,7 @@
+/* One check on the Checks tab (ChecksTab.tsx). */
+.check-card { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; margin: 0; }
+.check-card .skill-head strong { display: inline-flex; align-items: center; gap: 0.4rem; }
+.check-card .skills-notice { margin: 0; }
+.check-choice { display: flex; flex-direction: column; gap: 0.35rem; }
+.skills-form .check-card label.check-option { flex-direction: row; align-items: center; gap: 0.5rem; }
+.skills-form .check-card label.check-option > input { width: auto; margin: 0; flex: none; }

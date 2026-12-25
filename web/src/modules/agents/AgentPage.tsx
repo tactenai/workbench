@@ -3,12 +3,15 @@ import { ArrowLeft, Check, FlaskConical, Loader2, LockKeyhole, Plug, RotateCcw, 
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMemberName } from "../../admin/members.ts";
+import { ApiError } from "../../lib/api.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Dialog, Empty, Setting, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { type CatalogTool, listSkills, listTools } from "../../skills/api.ts";
 import { TestPanel, TestPanelBoundary } from "../../skills/TestPanel.tsx";
 import "../../skills/skills.css";
+import { ChecksTab } from "./ChecksTab.tsx";
+import { tidyChecks } from "./checks.ts";
 import { type ConfigApi, type ConfigScope, configApi } from "./configApi.ts";
 import { ReachView } from "./ReachView.tsx";
 import { glob, knownKey, readKnown, rememberKnown, toolAllowed } from "./reach.ts";
@@ -39,7 +42,7 @@ const GREETING_LANGUAGES = ["zh", "en"];
 /** A pause in typing this long saves the draft. */
 const SAVE_MS = 800;
 
-type Tab = "instructions" | "tools" | "skills" | "model" | "network" | "greeting" | "reach" | "history";
+type Tab = "instructions" | "tools" | "skills" | "model" | "network" | "greeting" | "checks" | "reach" | "history";
 const TABS: Record<Tab, string> = {
 	instructions: "Instructions",
 	tools: "Tools",
@@ -47,6 +50,7 @@ const TABS: Record<Tab, string> = {
 	model: "Model",
 	network: "Workspace internet",
 	greeting: "Call greeting",
+	checks: "Checks",
 	reach: "What it can do",
 	history: "History",
 };
@@ -84,6 +88,7 @@ export function tidy(content: AgentConfigContent): AgentConfigContent {
 	const greeting = tidyGreeting(content.greeting);
 	if (greeting !== undefined) out.greeting = greeting;
 	if (Object.keys(content.variables ?? {}).length > 0) out.variables = content.variables;
+	if ((content.hooks ?? []).length > 0) out.hooks = tidyChecks(content.hooks!);
 	return out;
 }
 
@@ -217,7 +222,7 @@ function AgentLayout({ agent, title, customizable, children }: { agent: string; 
 }
 
 /** The tabs a teammate's configuration has: it takes no calls, and its skills and model are its agent's. */
-const TEAMMATE_TABS: Tab[] = ["instructions", "tools", "network", "reach", "history"];
+const TEAMMATE_TABS: Tab[] = ["instructions", "tools", "network", "checks", "reach", "history"];
 
 /**
  * The tenant's customization of an agent, or a teammate's own configuration: edits save as your draft, and Publish
@@ -297,7 +302,9 @@ export function Customize({ scope, testing, onTest, prepare }: { scope: ConfigSc
 			refresh(result);
 			toast(t(teammate ? "Published version {version}. It uses it from its next run." : "Published version {version}. The agent uses it from the next turn.", { version: result.config.version }));
 		} catch (error) {
-			toast(error instanceof Error ? describe(error) : String(error));
+			// A refusal says what to change, in English only, which is more use than "refused".
+			if (error instanceof ApiError && error.status === 422) toast(error.message);
+			else toast(error instanceof Error ? describe(error) : String(error));
 		} finally {
 			setBusy(false);
 		}
@@ -377,6 +384,12 @@ export function Customize({ scope, testing, onTest, prepare }: { scope: ConfigSc
 					? t("Changes apply from its next run. Try them first: a try runs as the teammate, on your draft, and changes and sends nothing.")
 					: t("Changes apply to everyone in this tenant from their next turn with this agent, in new and existing conversations. Test them first in a private chat.")}
 			</p>
+			{testing && (content.hooks ?? []).length > 0 && (
+				<p className="skills-notice" role="status" data-testid="agent-checks-real">
+					<TriangleAlert size={14} aria-hidden="true" />
+					{t("Your draft's checks run in the test too, and they reach your real server.")}
+				</p>
+			)}
 			{stale && (
 				<p className="skills-notice" role="status">
 					<TriangleAlert size={14} aria-hidden="true" />
@@ -392,7 +405,11 @@ export function Customize({ scope, testing, onTest, prepare }: { scope: ConfigSc
 				</div>
 			)}
 			<div className="tabs" role="tablist" aria-label={t("Customize")}>
-				{(teammate ? TEAMMATE_TABS : (Object.keys(TABS) as Tab[])).filter((id) => id !== "network" || (data.workspace_network_ceiling ?? "off") !== "off").map((id) => (
+				{(teammate ? TEAMMATE_TABS : (Object.keys(TABS) as Tab[]))
+					.filter((id) => id !== "network" || (data.workspace_network_ceiling ?? "off") !== "off")
+					// Shown while a check is set too, so one the platform no longer allows can still be taken out.
+					.filter((id) => id !== "checks" || (data.hooks ?? []).length > 0 || (content.hooks ?? []).length > 0)
+					.map((id) => (
 					<button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)} data-testid={`agent-tab-${id}`}>
 						{t(TABS[id])}
 					</button>
@@ -417,6 +434,7 @@ export function Customize({ scope, testing, onTest, prepare }: { scope: ConfigSc
 					/>
 				)}
 				{tab === "greeting" && <GreetingTab agent={agent} content={content} onChange={change} prepare={() => prepare.current()} />}
+				{tab === "checks" && <ChecksTab agent={agent} content={content} allowed={data.hooks ?? []} teammate={teammate} onChange={change} />}
 				{tab === "history" && <HistoryTab api={api} live={data.config.version} busy={busy} onRevert={(version) => setPublishing({ content: version.content, reason: t("Reverted to version {version}", { version: version.version }) })} />}
 			</section>
 			{publishing !== undefined && (
@@ -895,6 +913,7 @@ function HistoryTab({ api, live, busy, onRevert }: { api: ConfigApi; live: numbe
 		if (content.model) parts.push(t("model {name}", { name: content.model }));
 		if (content.greeting?.off) parts.push(t("no call greeting"));
 		else if (content.greeting) parts.push(t("call greeting"));
+		if ((content.hooks ?? []).length > 0) parts.push(t("{count} checks", { count: content.hooks!.length }));
 		return parts.length === 0 ? t("As the platform ships it") : parts.join(", ");
 	};
 	return (
