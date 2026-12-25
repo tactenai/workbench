@@ -7,7 +7,7 @@ import type { Hook, HookPoint } from "./api.ts";
  */
 
 export const MAX_CHECKS = 5;
-export const CHECK_POINTS: HookPoint[] = ["before_tool_call", "before_prompt"];
+export const CHECK_POINTS: HookPoint[] = ["before_tool_call", "before_prompt", "on_final_answer"];
 export const DEFAULT_WAIT_MS = 1500;
 
 /** Why a connector can't serve an agent's checks, as text to translate, or undefined when it can. */
@@ -21,7 +21,7 @@ export function connectorProblem(connector: Connector, agent: string): string | 
 /** Why a published tool can't be a check. */
 export const toolProblem = (tool: DiscoveredTool): string | undefined => (tool.annotations?.readOnlyHint === true ? undefined : "doesn't say it only reads");
 
-/** A new check at a point, with a name no other has. A message check's failure choice is left for the admin to make. */
+/** A new check at a point, with a name no other has. The others' failure choice is left for the admin to make. */
 export function newCheck(on: HookPoint, existing: readonly Hook[]): Hook {
 	let n = existing.length + 1;
 	while (existing.some((hook) => hook.id === `check-${n}`)) n++;
@@ -52,6 +52,10 @@ export function tidyChecks(hooks: readonly Hook[]): Hook[] {
 		if (timeoutMs !== undefined && timeoutMs !== DEFAULT_WAIT_MS) out.timeoutMs = timeoutMs;
 		if (onFailure !== undefined) out.onFailure = onFailure;
 		if (on === "before_prompt" && hook.inCalls === true) out.inCalls = true;
+		if (on === "on_final_answer" && hook.hold === true) {
+			out.hold = true;
+			if (hook.inCalls !== undefined) out.inCalls = hook.inCalls;
+		}
 		return out;
 	});
 }

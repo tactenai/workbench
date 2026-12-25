@@ -7,7 +7,7 @@ import type { AgentEvent, StreamStatus } from "./stream.ts";
  */
 export type Line =
 	| { key: string; id?: number; seq?: number; role: "user"; text: string; images?: number; imageIds?: string[]; files?: SentFile[]; turnId?: string; requestId?: string; at?: number; usage?: TurnUsage }
-	| { key: string; id?: number; seq?: number; role: "assistant"; text: string; error?: string; source?: string; aborted?: boolean; at?: number; model?: string }
+	| { key: string; id?: number; seq?: number; role: "assistant"; text: string; messageId?: string; error?: string; source?: string; aborted?: boolean; at?: number; model?: string }
 	| { key: string; id?: number; seq?: number; role: "tool"; callId: string; name: string; state: "running" | "done" | "failed" }
 	| { key: string; id?: number; seq?: number; role: "task"; name: string; text: string }
 	| { key: string; id?: number; seq?: number; role: "compaction" }
@@ -40,6 +40,8 @@ export type ConversationState = {
 	/** Turns this client started, newest last. In a call, these are the typed ones. */
 	ownTurns: string[];
 	thinking: string;
+	/** An answer was taken back, by a tenant's check for one, and the next hasn't started. */
+	correcting?: boolean;
 	busy: boolean;
 	status: StreamStatus;
 	inbox: number[];
@@ -146,6 +148,7 @@ function eventLine(state: ConversationState, seq: number, event: AgentEvent, at:
 				role: "assistant",
 				text: event.text,
 				at,
+				...(event.messageId === undefined ? {} : { messageId: event.messageId }),
 				...(event.error === undefined ? {} : { error: event.error }),
 				...(event.source === undefined ? {} : { source: event.source }),
 				...(event.stopReason === "aborted" ? { aborted: true } : {}),
@@ -198,8 +201,12 @@ function applyEvent(state: ConversationState, event: AgentEvent, at: number): Co
 	}
 	const seq = state.seq + 1;
 	const next: ConversationState = { ...state, seq, lastEventAt: at };
+	if (event.type === "message.end" && event.messageId !== undefined) {
+		// It's all of the message: text said before a tool may be taken back, or given another text, when the turn ends on it.
+		next.lines = state.lines.filter((other) => other.role !== "assistant" || other.messageId !== event.messageId);
+	}
 	const line = eventLine(state, seq, event, at);
-	if (line !== undefined) next.lines = [...state.lines, line];
+	if (line !== undefined) next.lines = [...next.lines, line];
 	switch (event.type) {
 		case "snapshot": {
 			// The stream started fresh, or fell too far behind: only the transcript can say what was missed.
@@ -211,6 +218,7 @@ function applyEvent(state: ConversationState, event: AgentEvent, at: number): Co
 				progress: event.busy && event.progress?.phase !== "finished" && event.progress ? Object.fromEntries(event.progress.submissionIds.map(id => [id, event.progress!.text])) : {},
 				inbox: event.inbox.map((item) => item.id),
 				tasks: event.tasks,
+				correcting: false,
 				live: partial?.text ?? "",
 				...(partial === undefined ? {} : { liveMessage: partial.messageId }),
 				thinking: "",
@@ -230,13 +238,13 @@ function applyEvent(state: ConversationState, event: AgentEvent, at: number): Co
 		case "run.started":
 			return { ...next, busy: true };
 		case "run.finished":
-			return { ...next, busy: false, progress: {}, live: "", thinking: "", retry: undefined, reload: state.reload + 1, settled: state.settled + 1 };
+			return { ...next, busy: false, correcting: false, progress: {}, live: "", thinking: "", retry: undefined, reload: state.reload + 1, settled: state.settled + 1 };
 		case "text.delta":
-			return { ...next, ...withDelta(state, event), retry: undefined };
+			return { ...next, ...withDelta(state, event), correcting: false, retry: undefined };
 		case "thinking.delta":
 			return { ...next, thinking: state.thinking + event.text };
 		case "message.end":
-			return { ...next, live: "", thinking: "" };
+			return { ...next, live: "", thinking: "", correcting: event.stopReason === "withdrawn" };
 		case "tool.finished":
 			return {
 				...next,

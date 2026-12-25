@@ -666,7 +666,9 @@ export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assis
 	const activeTool = [...state.lines].reverse().find((l): l is Extract<Line, { role: "tool" }> => l.role === "tool" && l.state === "running");
 
 	let statusMessage = "";
-	if (activeTool) {
+	if (state.correcting === true && activeTool === undefined) {
+		statusMessage = t("The answer is being corrected");
+	} else if (activeTool) {
 		statusMessage = humanizeToolName(activeTool.name, true, language);
 	} else if (state.lines.some((l) => l.role === "tool")) {
 		statusMessage = language === "zh" ? "正在整理分析结果，准备回复…" : "Analyzing results and preparing response…";

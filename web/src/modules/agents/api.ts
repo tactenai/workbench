@@ -220,8 +220,8 @@ export type AgentConfigContent = {
 	hosting?: Hosting;
 };
 
-/** Where in a run a check can be: before a tool call, or before a message is read. */
-export type HookPoint = "before_tool_call" | "before_prompt";
+/** Where in a run a check can be: before a tool call, before a message is read, or on an answer. */
+export type HookPoint = "before_tool_call" | "before_prompt" | "on_final_answer";
 
 /** A check: a tool on one of the tenant's connectors that the harness asks. `connector` is its ID. */
 export type Hook = {
@@ -233,10 +233,12 @@ export type Hook = {
 	match?: string[];
 	arguments?: string[];
 	timeoutMs?: number;
-	/** What happens with no usable answer. A tool check blocks when absent; a message check has to say. */
+	/** What happens with no usable answer. A tool check blocks when absent; the others have to say. */
 	onFailure?: "block" | "allow";
-	/** Whether a message check runs in calls. */
+	/** Whether a message check runs in calls. An answer check can only when it holds, and then has to say. */
 	inCalls?: boolean;
+	/** Whether the answer waits for its check. */
+	hold?: boolean;
 };
 
 /**

@@ -152,6 +152,34 @@ test("a message check says every message leaves, and leaves the failure choice o
 	expect((world.drafts.at(-1)?.hooks as unknown[])[0]).toMatchObject({ onFailure: "allow", inCalls: true });
 });
 
+test("an answer check asks whether the answer waits, and about calls only then", async ({ page }) => {
+	const world: World = { hooks: [...both, "on_final_answer"], drafts: [], connectors: [connector("rules", "Rules", {})] };
+	await open(page, agentPage, world);
+	await page.getByTestId("agent-tab-checks").click();
+	await page.getByTestId("checks-add-on_final_answer").click();
+	const card = page.getByTestId("check-on_final_answer");
+	await card.getByTestId("check-connector").selectOption("rules");
+	await card.getByTestId("check-tool").selectOption("check_refund");
+	await expect(card.getByTestId("check-leaves")).toContainText("Every answer this agent gives goes to Rules");
+	await expect(card.getByTestId("check-match")).toHaveCount(0);
+	await expect(card.getByTestId("check-stop")).not.toBeChecked();
+	await expect(card.getByTestId("check-show")).toBeChecked();
+	await expect(card.getByTestId("check-hold-cost")).toContainText("may read");
+	await expect(card.getByTestId("check-no-calls")).toBeVisible();
+	await card.getByTestId("check-stop").check();
+	await card.getByTestId("check-hold").check();
+	await expect(card.getByTestId("check-hold-cost")).toContainText("People wait");
+	await expect(card.getByTestId("check-calls-on")).not.toBeChecked();
+	await expect(card.getByTestId("check-calls-off")).not.toBeChecked();
+	const hook = { id: "check-1", on: "on_final_answer", connector: "rules", tool: "check_refund", onFailure: "block", hold: true };
+	await expect.poll(() => world.drafts.at(-1)).toEqual({ hooks: [hook] });
+	await card.getByTestId("check-calls-off").check();
+	await expect.poll(() => world.drafts.at(-1)).toEqual({ hooks: [{ ...hook, inCalls: false }] });
+	await card.getByTestId("check-show").check();
+	const { hold: _, ...shown } = hook;
+	await expect.poll(() => world.drafts.at(-1)).toEqual({ hooks: [shown] });
+});
+
 test("with no connector that can be one, it links to Connectors", async ({ page }) => {
 	await open(page, agentPage, { hooks: both, drafts: [], connectors: [connector("new", "Unfinished", null)] }, "zh-Hans");
 	await expect(page.getByTestId("agent-tab-checks")).toHaveText("检查");
@@ -183,3 +211,42 @@ test("the connector's page says who uses it, shows a refused publish, and warns 
 	await dialog.getByRole("button", { name: "Turn off" }).click();
 	await expect.poll(() => world.disabled).toBe(true);
 });
+
+for (const language of ["en", "zh-Hans"]) {
+	test(`an answer a check sends back leaves the screen, and the next takes its place (${language})`, async ({ page }) => {
+		await page.addInitScript(() => {
+			const original = window.fetch;
+			const streams: ReadableStreamDefaultController[] = [];
+			const frame = (event: unknown) => new TextEncoder().encode(`data: ${JSON.stringify({ params: event })}\n\n`);
+			window.fetch = (input, init) => {
+				const accept = new Headers(init?.headers).get("accept") ?? "";
+				if (!accept.includes("text/event-stream")) return original(input, init);
+				const body = new ReadableStream({
+					start(controller) {
+						streams.push(controller);
+						controller.enqueue(frame({ type: "snapshot", busy: false, inbox: [], tasks: [] }));
+					},
+				});
+				return Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }));
+			};
+			(window as unknown as { emit(event: unknown): void }).emit = (event) => {
+				for (const stream of streams) stream.enqueue(frame(event));
+			};
+		});
+		const emit = (event: Record<string, unknown>) => page.evaluate((e) => (window as unknown as { emit(event: unknown): void }).emit(e), event);
+		await open(page, "/t/ten_a/c/ti.r0.1", { hooks: [], drafts: [] }, language);
+		await expect(page.getByRole("textbox").first()).toBeVisible();
+		await emit({ type: "run.started", submissionIds: [1] });
+		await emit({ type: "text.delta", messageId: "m1", offset: 0, text: "It arrives on Monday." });
+		await expect(page.getByText("It arrives on Monday.")).toBeVisible();
+		await emit({ type: "message.end", messageId: "m1", text: "", stopReason: "withdrawn" });
+		await expect(page.getByText("It arrives on Monday.")).toHaveCount(0);
+		await expect(page.getByText(language === "en" ? "The answer is being corrected" : "正在修改回答")).toBeVisible();
+		if (process.env.SHOTS !== undefined) await page.screenshot({ path: `${process.env.SHOTS}/corrected-${language}.png` });
+		await emit({ type: "text.delta", messageId: "m2", offset: 0, text: "Dates are estimates." });
+		await expect(page.getByText("The answer is being corrected")).toHaveCount(0);
+		await emit({ type: "message.end", messageId: "m2", text: "Dates are estimates.", stopReason: "stop" });
+		await expect(page.getByText("Dates are estimates.").first()).toBeVisible();
+		await expect(page.getByText("It arrives on Monday.")).toHaveCount(0);
+	});
+}

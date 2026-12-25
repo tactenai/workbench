@@ -13,6 +13,7 @@ import { CHECK_POINTS, connectorProblem, DEFAULT_WAIT_MS, MAX_CHECKS, move, newC
 const LABELS: Record<HookPoint, string> = {
 	before_tool_call: "Before the agent uses a tool",
 	before_prompt: "Before the agent reads a message",
+	on_final_answer: "Before the person gets the answer",
 };
 
 /** Why a connector or a tool can't be chosen (checks.ts). */
@@ -24,7 +25,7 @@ const REASONS: Record<string, string> = {
 };
 
 /**
- * Checks (检查): the tenant's own server, asked before the agent uses a tool or reads a message. Each is a tool on one of
+ * Checks (检查): the tenant's own server, asked before the agent uses a tool, reads a message or gives an answer. Each is a tool on one of
  * the tenant's connectors, and they run in the order listed. See t10-agent-control's docs/tenant-hooks.md.
  */
 export function ChecksTab({ agent, content, allowed, teammate, onChange }: { agent: string; content: AgentConfigContent; allowed: readonly string[]; teammate: boolean; onChange(next: AgentConfigContent): void }) {
@@ -114,6 +115,9 @@ function CheckCard({
 	const defs = (connector?.live?.tool_defs ?? []).filter((def) => connector?.live?.tools.includes(def.name));
 	const gone = !lost && hook.tool !== "" && !defs.some((def) => def.name === hook.tool && toolProblem(def) === undefined);
 	const messages = hook.on === "before_prompt";
+	const answers = hook.on === "on_final_answer";
+	const covers = hook.on === "before_tool_call";
+	const held = hook.hold === true;
 	const server = connector?.title ?? t("the server you choose");
 	const owners = [...new Set(tools.map((tool) => tool.slice(0, tool.indexOf(":"))))].sort();
 	const cover = (pattern: string) => onChange({ ...hook, match: [...(hook.match ?? []).filter((line) => line.trim() !== "" && line !== pattern), pattern] });
@@ -183,7 +187,7 @@ function CheckCard({
 					{t("This check can't reach its tool, so it does what you chose for no answer. Choose another, or remove the check.")}
 				</p>
 			)}
-			{!messages && (
+			{covers && (
 				<>
 					<label>
 						<span>{t("Tools it covers")}</span>
@@ -214,21 +218,62 @@ function CheckCard({
 			)}
 			<p className="skills-notice" role="note" data-testid="check-leaves">
 				<TriangleAlert size={14} aria-hidden="true" />
-				{messages
+				{answers
+					? t("Every answer this agent gives goes to {server}, with who it's for.", { server })
+					: messages
 					? t("Every message people send this agent goes to {server}, with who sent it.", { server })
 					: t("Each covered call goes to {server}: the tool's name, the arguments above, and who the agent works for.", { server })}
 			</p>
+			{answers && (
+				<div className="check-choice" role="radiogroup" aria-label={t("While it's checked")}>
+					<strong>{t("While it's checked")}</strong>
+					<label className="check-option">
+						<input
+							type="radio"
+							checked={!held}
+							onChange={() => {
+								const { hold: _, inCalls: __, ...rest } = hook;
+								onChange(rest);
+							}}
+							data-testid="check-show"
+						/>
+						<span>{t("Show the answer as it's written")}</span>
+					</label>
+					<label className="check-option">
+						{/* A teammate takes no calls, so there's nothing to choose. */}
+						<input type="radio" checked={held} onChange={() => onChange({ ...hook, hold: true, ...(teammate ? { inCalls: false } : {}) })} data-testid="check-hold" />
+						<span>{t("Hold the answer until the check passes")}</span>
+					</label>
+					<span className="quiet" data-testid="check-hold-cost">
+						{held ? t("People wait for the whole answer, and see only that the agent is working.") : t("People may read what the check then corrects or takes back.")}
+					</span>
+				</div>
+			)}
+			{answers && held && !teammate && (
+				<div className="check-choice" role="radiogroup" aria-label={t("In voice calls")}>
+					<strong>{t("In voice calls")}</strong>
+					<label className="check-option">
+						<input type="radio" checked={hook.inCalls === true} onChange={() => onChange({ ...hook, inCalls: true })} data-testid="check-calls-on" />
+						<span>{t("Check there too: every answer is spoken after it")}</span>
+					</label>
+					<label className="check-option">
+						<input type="radio" checked={hook.inCalls === false} onChange={() => onChange({ ...hook, inCalls: false })} data-testid="check-calls-off" />
+						<span>{t("Don't check: people can hear unchecked answers by phone")}</span>
+					</label>
+					{hook.inCalls === undefined && <span className="quiet">{t("Choose one before publishing.")}</span>}
+				</div>
+			)}
 			<div className="check-choice" role="radiogroup" aria-label={t("If it doesn't answer")}>
 				<strong>{t("If it doesn't answer")}</strong>
 				<label className="check-option">
-					<input type="radio" checked={hook.onFailure === "block" || (!messages && hook.onFailure === undefined)} onChange={() => onChange({ ...hook, onFailure: "block" })} data-testid="check-stop" />
+					<input type="radio" checked={hook.onFailure === "block" || (covers && hook.onFailure === undefined)} onChange={() => onChange({ ...hook, onFailure: "block" })} data-testid="check-stop" />
 					<span>{t("Stop")}</span>
 				</label>
 				<label className="check-option">
 					<input type="radio" checked={hook.onFailure === "allow"} onChange={() => onChange({ ...hook, onFailure: "allow" })} data-testid="check-go-on" />
 					<span>{t("Go on without the check")}</span>
 				</label>
-				{messages && hook.onFailure === undefined && <span className="quiet">{t("Choose one before publishing.")}</span>}
+				{!covers && hook.onFailure === undefined && <span className="quiet">{t("Choose one before publishing.")}</span>}
 			</div>
 			<label>
 				<span>{t("Wait at most (milliseconds)")}</span>
@@ -249,7 +294,8 @@ function CheckCard({
 					<span>{t("In voice calls too, where it delays every answer")}</span>
 				</label>
 			)}
-			{!messages && !teammate && <p className="quiet">{t("It runs in voice calls too, so nobody gets around it by phone.")}</p>}
+			{answers && !held && !teammate && <p className="quiet" data-testid="check-no-calls">{t("It doesn't run in voice calls: spoken words can't be taken back. Hold the answer to check calls too.")}</p>}
+			{covers && !teammate && <p className="quiet">{t("It runs in voice calls too, so nobody gets around it by phone.")}</p>}
 		</fieldset>
 	);
 }

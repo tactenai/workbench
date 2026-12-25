@@ -48,4 +48,13 @@ describe("editing checks", () => {
 		expect(tidyChecks([hook])).toEqual([{ id: "a", on: "before_tool_call", connector: "con_1", tool: "check", match: ["crm:*"], onFailure: "block" }]);
 		expect(tidyChecks([{ ...hook, on: "before_prompt" }])).toEqual([{ id: "a", on: "before_prompt", connector: "con_1", tool: "check", onFailure: "block", inCalls: true }]);
 	});
+
+	it("keeps an answer check's calls only while it holds, and leaves them open until they're chosen", () => {
+		const hook: Hook = { ...newCheck("on_final_answer", []), connector: "con_1", tool: "check" };
+		expect(hook).not.toHaveProperty("onFailure");
+		const plain = { id: "check-1", on: "on_final_answer", connector: "con_1", tool: "check" };
+		expect(tidyChecks([{ ...hook, inCalls: true }])).toEqual([plain]);
+		expect(tidyChecks([{ ...hook, hold: true }])).toEqual([{ ...plain, hold: true }]);
+		expect(tidyChecks([{ ...hook, hold: true, inCalls: false }])).toEqual([{ ...plain, hold: true, inCalls: false }]);
+	});
 });

@@ -15,6 +15,28 @@ describe("streaming", () => {
 		expect(done.lines).toMatchObject([{ role: "assistant", text: "Hello!" }]);
 	});
 
+	it("takes an answer back, says so until the next one starts, and never shows both", () => {
+		const shown = run([event({ type: "run.started", submissionIds: [1] }), event({ type: "text.delta", messageId: "m1", offset: 0, text: "Monday" })]);
+		const back = reducer(shown, event({ type: "message.end", messageId: "m1", text: "", stopReason: "withdrawn" }));
+		expect(back).toMatchObject({ live: "", lines: [], correcting: true, busy: true });
+		const next = reducer(back, event({ type: "text.delta", messageId: "m2", offset: 0, text: "Soon" }));
+		expect(next).toMatchObject({ live: "Soon", correcting: false });
+		const done = run([event({ type: "message.end", messageId: "m2", text: "Soon", stopReason: "stop" }), event({ type: "run.finished", submissionIds: [1] })], next);
+		expect(done.lines).toMatchObject([{ role: "assistant", text: "Soon" }]);
+		const read = reducer(done, { type: "transcript", messages: [{ id: 2, role: "assistant", text: "Soon" }], since: done.seq } as never);
+		expect(read.lines.map((line) => "text" in line && line.text)).toEqual(["Soon"]);
+		expect(reducer(back, event({ type: "run.finished", submissionIds: [1] })).correcting).toBe(false);
+	});
+
+	it("replaces what a check changed, on screen or already ended beside a tool", () => {
+		const live = run([event({ type: "text.delta", messageId: "m1", offset: 0, text: "Monday" }), event({ type: "message.end", messageId: "m1", text: "Ask sales", stopReason: "stop", source: "hook:promises" })]);
+		expect(live).toMatchObject({ live: "", lines: [{ role: "assistant", text: "Ask sales", source: "hook:promises" }] });
+		const ended = [event({ type: "message.end", messageId: "m1", text: "Monday", stopReason: "toolUse" }), event({ type: "tool.started", callId: "c1", name: "crm" })];
+		const replaced = run([...ended, event({ type: "message.end", messageId: "m1", text: "Ask sales", stopReason: "stop" })]);
+		expect(replaced.lines).toMatchObject([{ role: "tool" }, { role: "assistant", text: "Ask sales" }]);
+		expect(run([...ended, event({ type: "message.end", messageId: "m1", text: "", stopReason: "withdrawn" })]).lines).toMatchObject([{ role: "tool" }]);
+	});
+
 	it("tracks a tool through to failure", () => {
 		const state = run([event({ type: "tool.started", callId: "c1", name: "crm" }), event({ type: "tool.finished", callId: "c1", name: "crm", isError: true })]);
 		expect(state.lines).toMatchObject([{ role: "tool", state: "failed" }]);
