@@ -2082,7 +2082,7 @@ export const ZH: Record<string, string> = {
 	"Everything your assistant remembers about you is forgotten, and your open suggestions are withdrawn. Your conversations are kept.": "助手记住的关于您的所有内容都会被忘记，您未处理的建议也会撤回。您的对话会保留。",
 	"Expired": "已过期",
 	"Fact": "事实",
-	"For people who let their assistant act without asking, it adds to their own memory with no draft to confirm.": "对于允许助手直接执行的人，助手会直接添加到其个人记忆，无需确认草稿。",
+	"Your assistant adds what people say about themselves to their own memory as they chat, with no draft to confirm. They can undo it. When it's off, they confirm each one.": "聊天时，助手会把用户谈到的自身情况直接添加到其个人记忆，无需确认草稿，用户可以撤销。关闭后，每条都需用户确认。",
 	"Forget": "忘记",
 	"Forget this?": "忘记这条记忆？",
 	"From a conversation": "来自对话",
