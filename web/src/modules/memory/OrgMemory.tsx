@@ -85,7 +85,7 @@ function TenantMemorySettings() {
 					{onOff("person_on", t("Personal memory"), t("Each person's own memory. Turning it off stops reading and writing it, and deletes nothing."))}
 					{onOff("team_on", t("Team memory"), t("Each work group's memory, for its members."))}
 					{onOff("org_on", t("Org memory"), t("The organization's memory, kept by its curators."))}
-					{onOff("auto_apply_personal", t("Save personal memory without asking"), t("For people who let their assistant act without asking, it adds to their own memory with no draft to confirm."))}
+					{onOff("auto_apply_personal", t("Save personal memory without asking"), t("Your assistant adds what people say about themselves to their own memory as they chat, with no draft to confirm. They can undo it. When it's off, they confirm each one."))}
 					<Setting title={t("Memory per conversation")} hint={t("How much pinned memory reaches each conversation, in bytes.")}>
 						<input type="number" aria-label={t("Memory per conversation")} min={1024} max={32768} step={512} value={draft.budget_bytes} onChange={(event) => setDraft({ ...draft, budget_bytes: Number(event.target.value) })} />
 					</Setting>
